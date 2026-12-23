@@ -1,7 +1,7 @@
 // One visible car: shared geometry + small per-car textures holding the recorded node positions. The graphics chip blends
 // two recorded frames and bends the mesh, so showing a frame costs the CPU almost nothing, however fine the mesh is.
 import * as T from 'three';
-import {carMaterials,lineMaterial} from './materials.js';
+import {carMaterials,lineMaterial} from './materials.js';import {DummyView,restPose} from './dummyview.js';
 const geoCache=new WeakMap();
 const pack16=(a,n,f)=>{const m=a.length/n,o=new f(m*4),k=f===Int16Array?32767:65535;for(let i=0;i<m;i++)for(let e=0;e<n;e++)o[i*4+e]=Math.round(Math.max(k===32767?-1:0,Math.min(1,a[i*n+e]))*k);return new T.BufferAttribute(o,4,true);};
 function geos(pk){let g=geoCache.get(pk);if(g)return g;g={};for(const k in pk.vis){const v=pk.vis[k],b=new T.BufferGeometry();b.setAttribute('position',new T.BufferAttribute(v.pos,3));b.setAttribute('normal',pack16(v.nrm,3,Int16Array));b.setAttribute('aTri',new T.BufferAttribute(Uint16Array.from(v.tri),4));b.setAttribute('aBar',new T.BufferAttribute(v.bar,3));b.setAttribute('aLen',new T.BufferAttribute(v.len,2));b.setAttribute('aPbr',new T.BufferAttribute(v.pbr,3));b.setAttribute('aAO',new T.BufferAttribute(v.ao,1));b.setAttribute('color',new T.BufferAttribute(v.col,3));b.setIndex(new T.BufferAttribute(v.idx,1));g[k]=b;}
@@ -16,7 +16,7 @@ const restCache=new WeakMap();
 function restOf(pk){let r=restCache.get(pk);if(r)return r;const n=pk.nN,X=pk.X,N=new Float32Array(n*3),t=pk.tri;for(let i=0;i<pk.nT;i++){const a=t[i*4],b=t[i*4+1],c=t[i*4+2],x=X[b*4]-X[a*4],y=X[b*4+1]-X[a*4+1],z=X[b*4+2]-X[a*4+2],u=X[c*4]-X[a*4],v=X[c*4+1]-X[a*4+1],w=X[c*4+2]-X[a*4+2],p=[y*w-z*v,z*u-x*w,x*v-y*u];for(const k of[a,b,c])for(let e=0;e<3;e++)N[k*3+e]+=p[e];}
   const part=(n0,n1)=>{const o=new Int16Array(Math.ceil((n1-n0)/256)*1024);for(let i=n0;i<n1;i++){const k=(i-n0)*4;for(let e=0;e<3;e++)o[k+e]=enc(X[i*4+e]);o[k+3]=octa(N[i*3],N[i*3+1],N[i*3+2]);}return o;};
   const f=new Float32Array(35);for(let k=0;k<5;k++)f[k*7+6]=1;r={f,b:part(0,pk.bodyN),w:part(pk.bodyN,n),d:new Uint8Array(Math.ceil(pk.bodyN/256)*256),s:new Float32Array(11)};restCache.set(pk,r);return r;}
-let tick=0;
+let tick=0;const ID=new T.Quaternion();
 class Slots{ // a few textures that are refilled in turn, so a frame shared by two pictures is uploaded once
   constructor(n,mk){this.s=Array.from({length:n},()=>({tex:mk(),a:null,use:0}));}
   get(a){let m=this.s[0];for(const s of this.s){if(s.a===a){s.use=++tick;return s.tex;}if(s.use<m.use)m=s;}m.a=a;m.use=++tick;m.tex.image.data=a;m.tex.needsUpdate=true;return m.tex;}
@@ -24,14 +24,18 @@ class Slots{ // a few textures that are refilled in turn, so a frame shared by t
 }
 const nodeTex=n=>()=>{const H=Math.ceil(n/256),t=new T.DataTexture(new Int16Array(H*1024),256,H,T.RGBAIntegerFormat,T.ShortType);t.internalFormat='RGBA16I';t.minFilter=t.magFilter=T.NearestFilter;return t;};
 export class CarView{
-  constructor(pk,color){this.pk=pk;const nw=pk.nN-pk.bodyN;this.tB=new Slots(3,nodeTex(pk.bodyN));this.tW=new Slots(3,nodeTex(nw));this.tD=new Slots(2,()=>new T.DataTexture(new Uint8Array(Math.ceil(pk.bodyN/256)*256),256,Math.ceil(pk.bodyN/256),T.RedFormat,T.UnsignedByteType));
+  constructor(pk,color,spec,belt=true){this.pk=pk;const nw=pk.nN-pk.bodyN;this.tB=new Slots(3,nodeTex(pk.bodyN));this.tW=new Slots(3,nodeTex(nw));this.tD=new Slots(2,()=>new T.DataTexture(new Uint8Array(Math.ceil(pk.bodyN/256)*256),256,Math.ceil(pk.bodyN/256),T.RedFormat,T.UnsignedByteType));
     this.R=Array.from({length:5},()=>new T.Matrix3());this.O=Array.from({length:5},()=>new T.Vector3());
     const u=this.u={tA:{value:null},tB:{value:null},wA:{value:null},wB:{value:null},tD:{value:null},uN:{value:[pk.bodyN,nw/pk.wheels.length]},uMix:{value:0},uR:{value:this.R},uO:{value:this.O}};this.mat=carMaterials(u,new T.Color(color));this.obj=new T.Group();const g=geos(pk);
     this.meshes={};for(const k of['paint','solid','glass','lens']){const m=new T.Mesh(g[k],this.mat[k]);m.frustumCulled=false;m.castShadow=k!=='lens'&&k!=='glass';m.receiveShadow=k==='paint'||k==='solid';m.customDepthMaterial=this.mat.depth;if(k==='glass')m.renderOrder=3;if(k==='lens')m.renderOrder=2;this.obj.add(m);this.meshes[k]=m;}
     this.wire=new T.LineSegments(g.wire,lineMaterial(u,0));this.wire.frustumCulled=false;this.wire.visible=false;this.obj.add(this.wire);if(g.beams){this.beams=new T.LineSegments(g.beams,lineMaterial(u,1));this.beams.frustumCulled=false;this.beams.visible=false;this.obj.add(this.beams);}
-    this.hub=pk.wheels.map(w=>{const c=[0,0,0];for(let i=w.n0;i<w.n1;i++)for(let e=0;e<3;e++)c[e]+=pk.X[i*4+e]/(w.n1-w.n0);return c;});this.center=new T.Vector3();this.q=new T.Quaternion();this.rest();}
+    this.hub=pk.wheels.map(w=>{const c=[0,0,0];for(let i=w.n0;i<w.n1;i++)for(let e=0;e<3;e++)c[e]+=pk.X[i*4+e]/(w.n1-w.n0);return c;});this.center=new T.Vector3();this.q=new T.Quaternion();this.spec=spec;this.belt=belt;if(spec){this.dum=new DummyView(spec);this.dr=new T.Group();this.dr.add(this.dum.obj);this.obj.add(this.dr);}this.rest();}
+  // the dummy sitting still, before anything runs
+  sit(belt=this.belt){this.belt=belt;if(!this.dum)return;const r=restPose(this.spec,belt);this.dr.position.set(0,0,0);this.dum.pose(r,r,0,ID);}
+  // see-through body, so the dummy can be watched from outside
+  xray(on){if(!!on===!!this.xr)return;this.xr=!!on;for(const[k,o]of[['paint',.13],['solid',.24]]){const m=this.mat[k];m.transparent=this.xr;m.opacity=this.xr?o:1;m.depthWrite=!this.xr;m.side=this.xr?T.FrontSide:T.DoubleSide;m.needsUpdate=true;this.meshes[k].renderOrder=this.xr?4:0;}this.meshes.glass.visible=this.meshes.lens.visible=!this.xr;}
   color(c){this.mat.paint.color.set(c);}
-  rest(){const r=restOf(this.pk);this.pose(r,r,0);}
+  rest(){const r=restOf(this.pk);this.pose(r,r,0);this.sit();}
   place(x,y,z,yaw){this.obj.position.set(x,y,z);this.obj.rotation.set(0,yaw,0);this.center.set(x,y+.6,z);this.q.setFromAxisAngle(new T.Vector3(0,1,0),yaw);}
   // blend two recorded frames
   pose(A,B,t,gap=0){const pk=this.pk,o=this.obj,u=this.u;o.rotation.set(0,0,0);const same=A===B||t<=0;if(same){t=0;B=A;}
@@ -45,8 +49,9 @@ export class CarView{
       this.O[n].set(c0[0]+(c1[0]-c0[0])*t-(m0*pv[0]+m1*pv[1]+m2*pv[2])-ox,c0[1]+(c1[1]-c0[1])*t-(m3*pv[0]+m4*pv[1]+m5*pv[2])-oy,c0[2]+(c1[2]-c0[2])*t-(m6*pv[0]+m7*pv[1]+m8*pv[2])-oz);
       if(!n)this.q.set(x,y,z,w);};
     blk(0,[pk.cx,.7,0],0);for(let j=0;j<4;j++)blk(j+1,this.hub[j],same?0:(A.s[7+j]+B.s[7+j])*.5*gap);
-    this.center.set(ox,oy,oz).add(new T.Vector3(pk.cx,.7,0).applyQuaternion(this.q));}
+    this.center.set(ox,oy,oz).add(new T.Vector3(pk.cx,.7,0).applyQuaternion(this.q));
+    if(this.dum&&A.dm){this.dr.position.set(-ox,-oy,-oz);this.dum.pose(A.dm,B.dm,t,this.q);}}
   // where a node is drawn (same sums as the shader; for tests)
   nodeWorld(i,v){const nb=this.pk.bodyN,k=i<nb?i:i-nb,j=i<nb?0:1+Math.floor(k/this.u.uN.value[1]),a=i<nb?this.A.b:this.A.w,b=i<nb?this.B.b:this.B.w,t=this.u.uMix.value,f=e=>dec(a[k*4+e])*(1-t)+dec(b[k*4+e])*t;return v.set(f(0),f(1),f(2)).applyMatrix3(this.R[j]).add(this.O[j]).applyQuaternion(this.obj.quaternion).add(this.obj.position);}
-  dispose(){this.tB.dispose();this.tW.dispose();this.tD.dispose();for(const k in this.mat)this.mat[k].dispose();this.wire.material.dispose();this.beams?.material.dispose();this.obj.removeFromParent();}
+  dispose(){this.dum?.dispose();this.tB.dispose();this.tW.dispose();this.tD.dispose();for(const k in this.mat)this.mat[k].dispose();this.wire.material.dispose();this.beams?.material.dispose();this.obj.removeFromParent();}
 }

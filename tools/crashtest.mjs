@@ -1,8 +1,8 @@
 // Headless validation: known crash tests, checked against real-world numbers.
 import fs from 'fs';import {buildVehicle} from '../src/car/build.js';import {Sim} from '../src/physics/sim.js';import {expand} from '../src/world/obstacles.js';
 const bytes=fs.readFileSync(new URL('../build/physics.wasm',import.meta.url));
-export async function run({wasm,cars,items=[],h=.06,sub=40,T=1,mode='mesh',log,tune}){const sim=await Sim.create(wasm?fs.readFileSync(wasm):bytes),cache={};if(tune)sim.w.tune(...tune);
-  const cs=cars.map(c=>({...c,v:cache[c.id+(c.mode||mode)]??=buildVehicle(c.id,c.mode||mode,{h:(c.mode||mode)==='beam'?.2:h,dt:1/(sub*60)}),actions:c.actions||[]}));sim.init({cars:cs,obstacles:expand(items),sub,maxTime:T});
+export async function run({wasm,cars,items=[],h=.06,sub=40,T=1,mode='mesh',log,tune,tune2,tune3,ghosts}){const sim=await Sim.create(wasm?fs.readFileSync(wasm):bytes),cache={};if(tune)sim.w.tune(...tune);if(tune2)sim.w.tune2(...tune2);if(tune3)sim.w.tune3(...tune3);
+  const cs=cars.map(c=>({...c,v:cache[c.id+(c.mode||mode)]??=buildVehicle(c.id,c.mode||mode,{h:(c.mode||mode)==='beam'?.2:h,dt:1/(sub*60)}),actions:c.actions||[]}));sim.init({cars:cs,obstacles:expand(items),sub,maxTime:T,ghosts});
   const t0=performance.now();let caps=0;const len0=cs.map((c,k)=>span(sim,k));while(!sim.done&&sim.t<T){if(sim.advance()){caps++;log?.(sim,cs);}}
   return{sim,cs,ms:performance.now()-t0,len0,len1:cs.map((c,k)=>span(sim,k)),caps};}
 export function local(sim,k,i){const o=sim.off[k].n,P=new Float32Array(sim.mem.buffer,sim.w.ptr(0));const f=new Float32Array(sim.mem.buffer,sim.scr,8);sim.w.frameOf(k,-1,sim.scr);const O=sim.view.Of.subarray(k*36+14,k*36+17);const p=[P[(o+i)*4]+O[0]-f[0],P[(o+i)*4+1]-f[1],P[(o+i)*4+2]+O[2]-f[2]],[x,y,z,w]=[-f[3],-f[4],-f[5],f[6]];const tx=2*(y*p[2]-z*p[1]),ty=2*(z*p[0]-x*p[2]),tz=2*(x*p[1]-y*p[0]);return[p[0]+w*tx+y*tz-z*ty,p[1]+w*ty+z*tx-x*tz,p[2]+w*tz+x*ty-y*tx];}

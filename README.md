@@ -12,7 +12,18 @@ A 3D car crash sandbox that runs in the browser. Nothing is preset: every dent i
 4. **Render** computes the crash with the full mesh. It takes as long as that crash needs, then plays back at 60 fps.
 5. In the replay: scrub, slow down to 1/100 speed, change camera, show the mesh lines or the damage map, or save a video.
 
-Mesh or Beams is a choice per car. Mesh is thousands of small sheet-metal pieces and is the most realistic. Beams is a node-and-beam frame like BeamNG.drive: it renders much faster, and the hood, trunk, bumpers, doors, roof, glass and engine hang on springy links, so they shake for a moment after a hard landing or a hit. An undamaged car on a normal drive does not shake at all.
+Mesh or Beams is a choice per car:
+
+- **Beams** is the most realistic. It is a node-and-beam car like BeamNG.drive: the front crumples in order, the cabin stays strong and the panels stay on unless they are really torn off. The hood, trunk, doors, roof, glass and engine shake for a moment after a hard landing or a hit. It also renders much faster.
+- **Mesh** is more dramatic. Thousands of small sheet-metal pieces fold up, and bumpers, hood, fenders and doors break off and fly away as the speed goes up.
+
+An undamaged car on a normal drive does not shake at all.
+
+## The crash dummy
+
+Every car has a dummy in the driver's seat. Click a car to turn its **seatbelt** and **airbags** on or off. After the crash, press **Open dummy report**: it shows the chance to survive, every injury with what caused it, whether the dummy was thrown out (and through which window), and a timeline. Click a moment in the timeline to jump the replay there. After a full Render it also shows how the same crash would have ended with the other belt and airbag choices.
+
+The Dummy camera and the "See inside" view show the driver through the bodywork. The injuries are estimated from the forces on the dummy with the limits used in real crash tests. It is a game, not a safety tool.
 
 Turns: every turn command really turns, at any speed. The driver gets extra grip that a real car would not have, and slows down in very fast turns. If something solid is in the way before the turn, the editor shortens the drive before it, or marks the commands that will never happen.
 
@@ -33,6 +44,7 @@ A crash between two Mesh cars takes several times longer than one car hitting a 
 - `index.html`: the whole game, built from `src`
 - `src/physics`: the solver, written in C and compiled to WebAssembly
 - `src/car`: the two cars, built entirely from code
+- `src/dummy`: the crash dummy's body and the injury report
 - `src/world`: obstacles and ready-made setups
 - `src/view`, `src/app`: drawing, editor, replay, sound, video
 - `tools`: build scripts and tests

@@ -2,6 +2,7 @@
 import {SPECS} from './specs.js';
 import * as g from './geom.js';
 import {dress} from './details.js';
+import {seatDummy,anchors,classOf} from '../dummy/model.js';
 const {lerp,clamp,sstep,add,sub,mul,dot,cross,norm,mix,dist}=g;
 export const FL={TIRE:1,RIM:2,DEAD:4,ACT:8,SKEL:16,SKIN:32,SOFT:64,NOCOL:128};
 
@@ -38,11 +39,11 @@ export class Builder{
   rim(p){const o=[];for(let i=0;i<=p.nu;i++)o.push(p.at(i,0),p.at(i,p.nv));for(let j=1;j<p.nv;j++)o.push(p.at(0,j),p.at(p.nu,j));return[...new Set(o)];}
   // rigid solid: surface grid of nodes on a (tilted) box
   solid(name,c,h,mass,o={}){const part=this.part(name),hh=o.h||this.h,R=o.R||(p=>p),n0=this.X.length,N=h.map(x=>Math.max(1,Math.min(o.max||99,Math.round(2*x/hh)))),key={},ids=[],tris=[];
-    const get=(i,j,k)=>{const q=i+','+j+','+k;return key[q]??(ids.push(key[q]=this.node(add(c,R([(i/N[0]*2-1)*h[0],(j/N[1]*2-1)*h[1],(k/N[2]*2-1)*h[2]])),0,.01,part,(o.soft?FL.SOFT:0)|FL.SKEL)),key[q]);};
+    const get=(i,j,k)=>{const q=i+','+j+','+k;return key[q]??(ids.push(key[q]=this.node(add(c,R([(i/N[0]*2-1)*h[0],(j/N[1]*2-1)*h[1],(k/N[2]*2-1)*h[2]])),0,.01,part,(o.soft?FL.SOFT:0)|(o.ghost?FL.NOCOL:0)|FL.SKEL)),key[q]);};
     const F=(a,b,f)=>{for(let j=0;j<b;j++)for(let i=0;i<a;i++){const p=f(i,j),q=f(i+1,j),r=f(i,j+1),s=f(i+1,j+1);tris.push([p,q,s],[p,s,r]);}};const[a,b,d]=N;
     F(b,d,(i,j)=>get(a,i,j));F(d,b,(i,j)=>get(0,j,i));F(d,a,(i,j)=>get(j,b,i));F(a,d,(i,j)=>get(i,0,j));F(a,b,(i,j)=>get(i,j,d));F(b,a,(i,j)=>get(j,i,0));
-    for(const k of ids)this.m[k]=mass/ids.length;for(const t of tris)this.tri.push({t,part,fl:1});this.clu.push({nodes:ids,stiff:1,kind:2});
-    return this.solids[name]={name,id:ids,part,tris,c,h,n0,n1:this.X.length};}
+    for(const k of ids)this.m[k]=mass/ids.length;if(!o.ghost)for(const t of tris)this.tri.push({t,part,fl:1});this.clu.push({nodes:ids,stiff:1,kind:2});
+    return this.solids[name]={name,clu:this.clu.length-1,id:ids,part,tris,c,h,n0,n1:this.X.length};}
   near(p,n,rad,flt){const a=[];for(const k of this.skel){if(flt&&!flt(k))continue;const d=dist(p,this.X[k.i]);if(d<rad&&d>.055)a.push([d,k]);}a.sort((x,y)=>x[0]-y[0]);const out=[];for(const[d,k]of a){const v=norm(sub(this.X[k.i],p));if(out.every(q=>dot(q.v,v)<.93))out.push({v,k});if(out.length>=n)break;}return out.map(o=>o.k.i);}
   attach(p,sel,o){const{n=3,F=1500,brk=1.5,r=.62,Fc,every=1}=o;let c=0;for(let j=0;j<=p.nv;j++)for(let i=0;i<=p.nu;i++){if(!sel(i/p.nu,j/p.nv,i,j,p))continue;if(c++%every)continue;const a=p.at(i,j);for(const b of this.near(this.X[a],n,r,o.flt))this.link(a,b,F,{brk,Fc,slack:.012});}}
   seam(a,b,o={}){const{F=1200,brk=1.8,max=.09,n=2}=o;const A=o.sel?a.id.filter((k,q)=>o.sel(q%(a.nu+1)/a.nu,Math.floor(q/(a.nu+1))/a.nv)):this.rim(a),R=o.all?b.id:this.rim(b);for(const i of A){const c=R.map(j=>[dist(this.X[i],this.X[j]),j]).filter(d=>d[0]<Math.max(max,this.h*1.1)).sort((x,y)=>x[0]-y[0]).slice(0,n);for(const[,j]of c)this.link(i,j,F,{brk,slack:.03,L:1});}}
@@ -65,10 +66,13 @@ function snapPath(pts,lens){const T=lens.reduce((a,b)=>a+b,0);let br=[];return n
 
 export function buildVehicle(id,mode,q){
   const S=SPECS[id],b=new Builder(S,mode,q),beam=mode==='beam',{tub,sX,tY}=makeTub(S),R=S.arch,yw=S.wr,SD=[1,-1],truck=!!S.truck;
+  const zf=x=>{const cr=x>(truck?1.3:1.02)||x<(truck?-.95:-1.15);const md=x>(truck?1.3:1.02)&&x<(truck?2.25:1.62);return beam?(cr?(md?.3:1):2.4):(cr?(md?.15:.55):1);};
+  const x1c=truck?1.3:1.02;
   // --- skeleton ---
   const sp=b.part('frame');for(const[x,y,z,k]of S.frame)b.skel.push({i:b.node([x,y,z],0,.02,sp,FL.SKEL),k});
   const sk=b.skel;for(let i=0;i<sk.length;i++)for(let j=i+1;j<sk.length;j++){const p=b.X[sk[i].i],r=b.X[sk[j].i],d=dist(p,r);if(d>S.link)continue;const rr=sk[i].k==='r'&&sk[j].k==='r'||(sk[i].k==='q'&&sk[j].k==='q'&&Math.abs(p[1]-r[1])<.12&&p[1]<.7);const key=rr&&Math.abs(p[2]-r[2])<.1?'rr':sk[i].k===sk[j].k?sk[i].k:'x';
-    b.link(sk[i].i,sk[j].i,S.zone((p[0]+r[0])/2,key)*(beam?2.2:1),{brk:1.6,al:2e-9});}
+    const xm=Math.max((p[0]+r[0])/2,p[0]>x1c||r[0]>x1c?x1c+.01:-9); // any bar that reaches into the crumple zone is part of it
+    b.link(sk[i].i,sk[j].i,S.zone(xm,key)*zf(xm),{brk:1.6,al:2e-9});}
   // roof bars, pillars and rails also resist bending: without these longer braces the cabin could fold like a flat cardboard box
   const x0=truck?-.95:-1.15,x1=truck?1.3:1.02,cab=sk.map(k=>b.X[k.i]).map(p=>p[1]>.8&&p[0]>x0&&p[0]<x1);
   for(let i=0;i<sk.length;i++)for(let j=i+1;j<sk.length;j++){if(!cab[i]||!cab[j])continue;const p=b.X[sk[i].i],r=b.X[sk[j].i],d=dist(p,r),mirror=Math.abs(p[0]-r[0])<.02&&Math.abs(p[1]-r[1])<.02&&Math.abs(p[2]+r[2])<.02;if(d<=S.link||!mirror&&d>1.2)continue;b.link(sk[i].i,sk[j].i,(mirror?45e3:10e3)*(beam?2:1),{brk:1.6,al:2e-9});}
@@ -129,8 +133,8 @@ export function buildVehicle(id,mode,q){
   Pn.radiator=b.panel('radiator',(u,v)=>[(truck?2.58:2.0),lerp(truck?.66:.32,truck?1.06:.68,v),.36*(u*2-1)],{out:[1,0,0],two:1,h:1.3,mat:'struct'});
   for(const sd of SD)for(const[k,ax]of[['F',S.axF],['R',S.axR]]){const L=k+(sd>0?'R':'L');const zo=x=>tub(sX(x),tY(sX(x),yw+R*.7))[2]-.012,zi=S.wz-S.tw/2-.09;Pn['liner'+L]=b.panel('liner'+L,(u,v)=>{const th=lerp(-.25,Math.PI+.25,u),x=ax+Math.cos(th)*(R+.012+.02*v);return[x,yw+Math.sin(th)*(R+.012+.02*v),sd*lerp(zo(x),zi,v)];},{out:p=>[ax-p[0],yw-p[1],0],two:1,mat:'plastic',h:1.6});}
   // --- solids ---
-  const E=S.engine;b.solid('engine',E.c,E.h,E.m,{h:Math.max(b.h,.07)});
-  b.solid('gearbox',[E.c[0]-E.h[0]-.14,E.c[1]-.13,0],[.16,.13,.15],45,{h:.12});
+  const E=S.engine;b.solid('engine',E.c,[E.h[0]*.8,E.h[1]*.9,E.h[2]*.9],E.m,{h:Math.max(b.h,.07)});
+  b.solid('gearbox',[E.c[0]-E.h[0]-.14,E.c[1]-.13,0],[.16,.13,.15],45,{h:.12,ghost:1}); // slides back into the tunnel under the cabin, so it must not wedge the engine against the firewall
   b.solid('battery',[E.c[0]+.02,E.c[1]+.1,E.h[2]+.16],[.1,.09,.08],14,{h:.12});
   S.seats.forEach((p,i)=>{const c=g.rotAx([0,0,1],.28),w=.235;b.solid('seat'+i,p,[.24,.07,w],9,{h:.16,soft:1});const n0=b.solids['seat'+i];const bk=b.solid('seatb'+i,add(p,[-.29,.36,0]),[.065,.33,w-.01],8,{h:.18,soft:1,R:c});for(const a of n0.id)for(const c2 of bk.id)if(dist(b.X[a],b.X[c2])<.24)b.link(a,c2,2500,{brk:1.8});});
   b.solid('dash',[S.dash[0],S.dash[1],0],[.15,.1,fz-.1],20,{h:.2,soft:1});
@@ -141,33 +145,35 @@ export function buildVehicle(id,mode,q){
   const per=e=>(u,v,i,j,p)=>i===0||j===0||i===p.nu||j===p.nv, st1=Math.max(1,Math.round(.11/b.h));
   const edge=(p,sides,o)=>b.attach(p,(u,v,i,j,q)=>(sides.includes('0')&&i===0&&j%st1===0)||(sides.includes('1')&&i===q.nu&&j%st1===0)||(sides.includes('b')&&j===0&&i%st1===0)||(sides.includes('t')&&j===q.nv&&i%st1===0),o);
   const ribs=(p,d,o)=>{const su=Math.max(1,Math.round(d/(p.Lu/p.nu))),sv=Math.max(1,Math.round(d/(p.Lv/p.nv)));b.attach(p,(u,v,i,j)=>i>0&&j>0&&i<p.nu&&j<p.nv&&i%su===(su>>1)&&j%sv===(sv>>1),o);};
-  const f=beam?2.4:1;
-  edge(Pn.bumperF,'tb',{F:420*f,brk:1.22,r:.6,n:3});ribs(Pn.bumperF,.24,{F:300*f,brk:1.22,r:.45});
-  edge(Pn.bumperR,'tb',{F:420*f,brk:1.22,r:.6,n:3});ribs(Pn.bumperR,.24,{F:300*f,brk:1.22,r:.45});
+  const f=beam?2.4:1,w=beam?1:.45,z=beam?1:.8;
+  edge(Pn.bumperF,'tb',{F:420*f*w,brk:1.22,r:.6,n:3});ribs(Pn.bumperF,.24,{F:300*f*w,brk:1.22,r:.45});
+  edge(Pn.bumperR,'tb',{F:420*f*w,brk:1.22,r:.6,n:3});ribs(Pn.bumperR,.24,{F:300*f*w,brk:1.22,r:.45});
   edge(Pn.frontUpper,'tb01',{F:700*f,brk:1.35,n:3});ribs(Pn.frontUpper,.22,{F:350*f,brk:1.3});
   edge(Pn.rearUpper,'b01t',{F:1500*f,brk:1.5,n:3});ribs(Pn.rearUpper,.25,{F:600*f,brk:1.5});
-  b.attach(Pn.hood,(u,v,i,j,p)=>j===p.nv&&(u<.2||u>.8),{F:5200*f,brk:1.7,n:4});
-  b.attach(Pn.hood,(u,v,i,j,p)=>j===0&&Math.abs(u-.5)<.14,{F:3000*f,brk:1.25,n:3});
+  b.attach(Pn.hood,(u,v,i,j,p)=>j===p.nv&&(u<.2||u>.8),{F:5200*f*w,brk:1+.7*z*z,n:4});
+  b.attach(Pn.hood,(u,v,i,j,p)=>j===0&&Math.abs(u-.5)<.14,{F:3000*f*w,brk:1.25,n:3});
   b.attach(Pn.hood,(u,v,i,j,p)=>(i===0||i===p.nu)&&j%st1===0&&v<.9,{F:200*f,Fc:1600*f,brk:1.12,n:3});
   b.attach(Pn.hood,(u,v,i,j,p)=>(j===p.nv&&u>=.2&&u<=.8||j===0&&Math.abs(u-.5)>=.14)&&i%st1===0,{F:220*f,Fc:2400*f,brk:1.15,n:3}); // rubber stops: the hood rests on them, but they do not hold it down
-  for(const L of['L','R']){edge(Pn['fender'+L],'t0',{F:1500*f,brk:1.5,n:3});b.attach(Pn['fender'+L],(u,v,i,j,p)=>(i===p.nu)&&j%st1===0,{F:1800*f,n:3});ribs(Pn['fender'+L],.26,{F:420*f,n:3});b.attach(Pn['fender'+L],(u,v,i,j)=>j===0&&i%(st1*2)===0,{F:260*f,n:3});
+  for(const L of['L','R']){edge(Pn['fender'+L],'t0',{F:1500*f*w,brk:1+.5*z,n:3});b.attach(Pn['fender'+L],(u,v,i,j,p)=>(i===p.nu)&&j%st1===0,{F:1800*f*w,brk:1+.5*z,n:3});ribs(Pn['fender'+L],.26,{F:420*f*w,brk:1+.5*z,n:3});b.attach(Pn['fender'+L],(u,v,i,j)=>j===0&&i%(st1*2)===0,{F:260*f,n:3});
     edge(Pn['quarter'+L],'t01',{F:2600*f,n:3});ribs(Pn['quarter'+L],.24,{F:900*f,n:3});b.attach(Pn['quarter'+L],(u,v,i,j)=>j===0&&i%(st1*2)===0,{F:600*f,n:3});
-    for(const d of['doorF','doorR']){const p=Pn[d+L];edge(p,'0',{F:4200*f,brk:1.7,n:4});edge(p,'1',{F:3000*f,brk:1.35,n:4});edge(p,'bt',{F:1200*f,brk:1.4,n:3});ribs(p,.22,{F:1300*f,brk:1.6,n:3});}
+    for(const d of['doorF','doorR']){const p=Pn[d+L];edge(p,'0',{F:4200*f*w,brk:1+.7*z,n:4});edge(p,'1',{F:3000*f*w,brk:1.35,n:4});edge(p,'bt',{F:1200*f*w,brk:1.4,n:3});ribs(p,.22,{F:1300*f*w,brk:1+.6*z,n:3});}
     edge(Pn['rocker'+L],'bt01',{F:4e3*f,n:3});edge(Pn['cage'+L],'bt01',{F:4.5e3*f,n:4});edge(Pn['pillarB'+L],'01',{F:4.5e3*f,n:4});}
   edge(Pn.roof,'01bt',{F:3500*f,n:3});ribs(Pn.roof,.3,{F:700*f,n:3});edge(Pn.cowl,'bt',{F:1500*f,n:3});
   edge(Pn.floor,'01bt',{F:5e3*f,n:3});ribs(Pn.floor,.22,{F:4e3*f,n:3});edge(Pn.firewall,'01bt',{F:4e3*f,n:3});ribs(Pn.firewall,.22,{F:3e3*f,n:3});
   edge(Pn.radiator,'01bt',{F:900*f,brk:1.5,n:3});
-  if(!truck){edge(Pn.trunk,'b',{F:4e3*f,brk:1.7,n:4});b.attach(Pn.trunk,(u,v,i,j,p)=>j===p.nv&&Math.abs(u-.5)<.2,{F:3500*f,brk:1.4,n:3});b.attach(Pn.trunk,(u,v,i,j,p)=>(i===0||i===p.nu)&&j%st1===0,{F:500*f,brk:1.3,n:3});edge(Pn.trunkFloor,'01bt',{F:3e3*f,n:3});ribs(Pn.trunkFloor,.25,{F:2e3*f,n:3});edge(Pn.shelf,'01bt',{F:2e3*f,n:3});b.seam(Pn.trunk,Pn.rearUpper,{F:900,brk:1.4});}
+  if(!truck){edge(Pn.trunk,'b',{F:4e3*f*w,brk:1+.7*z,n:4});b.attach(Pn.trunk,(u,v,i,j,p)=>j===p.nv&&Math.abs(u-.5)<.2,{F:3500*f*w,brk:1.4,n:3});b.attach(Pn.trunk,(u,v,i,j,p)=>(i===0||i===p.nu)&&j%st1===0,{F:500*f,brk:1.3,n:3});edge(Pn.trunkFloor,'01bt',{F:3e3*f,n:3});ribs(Pn.trunkFloor,.25,{F:2e3*f,n:3});edge(Pn.shelf,'01bt',{F:2e3*f,n:3});b.seam(Pn.trunk,Pn.rearUpper,{F:900,brk:1.4});}
   else{for(const k of['bedWallL','bedWallR','bedFloor','bedFront','cabBack']){edge(Pn[k],'01bt',{F:3500*f,n:3});ribs(Pn[k],.26,{F:1800*f,n:3});}
     for(const L of['L','R']){b.seam(Pn['bedWall'+L],Pn['quarter'+L],{F:1500,max:.12});b.seam(Pn['bedWall'+L],Pn.bedFloor,{F:1500});}}
   const sm=(x,y,o)=>b.seam(Pn[x],Pn[y],o);
   for(const L of['L','R']){sm('windshield','cage'+L,{F:1500,brk:1.8});sm('rearGlass','cage'+L,{F:1500,brk:2});sm('roof','cage'+L,{F:3500});sm('fender'+L,'bumperF',{F:380,brk:1.3,max:.06});sm('fender'+L,'frontUpper',{F:500,brk:1.4,max:.06});sm('quarter'+L,'bumperR',{F:380,brk:1.3,max:.06});sm('quarter'+L,'rearUpper',{F:1800});sm('rocker'+L,'fender'+L,{F:2500});sm('rocker'+L,'quarter'+L,{F:2500});if(!truck)sm('cage'+L,'quarter'+L,{F:3000,max:.12});
     for(const w of['winF','winR']){sm(w+L,'cage'+L,{F:900,brk:2});sm(w+L,'pillarB'+L,{F:900,brk:2});}sm('winF'+L,'doorF'+L,{F:900,brk:2});sm('winR'+L,'doorR'+L,{F:900,brk:2});sm('pillarB'+L,'cage'+L,{F:3500});for(const k of['F','R'])b.attach(Pn['liner'+k+L],(u,v,i,j)=>i%2===0,{F:350,brk:1.3,n:3});}
   sm('windshield','roof',{F:1500,brk:1.8});sm('windshield','cowl',{F:1500,brk:1.8});sm('rearGlass','roof',{F:1500,brk:2});if(!truck)sm('rearGlass','trunk',{F:500,brk:1.4});else sm('rearGlass','cabBack',{F:1200,brk:2});
+  // Mesh cars: how much of its mounts a panel may lose before it lets go completely
+  if(!beam)for(const p of b.parts){const k=p.name==='bumperR'?'bumper':p.name.replace(/[LR]$/,'');p.loose={bumperF:.5,bumper:.4,hood:.2,trunk:.22,fender:.27,doorF:.36,doorR:.36,mirror:.2}[k]||0;p.shock={bumper:1,trunk:1,mirror:1,hood:.5,fender:.4,doorF:.25,doorR:.25,bumperF:1}[k]||0;}
   // solids -> skeleton
   const hold=(s,pick,o)=>{const c=b.solids[s];for(const i of c.id)if(pick(b.X[i]))for(const j of b.near(b.X[i],o.n||3,o.r||.6,o.flt))b.link(i,j,o.F,{brk:o.brk||1.6});};
-  const ec=E.c,eh=E.h,corner=p=>Math.abs(Math.abs(p[2]-ec[2])-eh[2])<.01&&(Math.abs(Math.abs(p[0]-ec[0])-eh[0])<.01)&&p[1]<ec[1]+.02;
-  hold('engine',corner,{F:9e3,n:4,flt:k=>'rsuc'.includes(k.k)});hold('gearbox',()=>true,{F:2200,n:2});for(const a of b.solids.gearbox.id)for(const c of b.solids.engine.id)if(dist(b.X[a],b.X[c])<.17)b.link(a,c,9e3);
+  const ec=E.c,eh=E.h,corner=p=>Math.abs(Math.abs(p[2]-ec[2])-eh[2]*.9)<.01&&(Math.abs(Math.abs(p[0]-ec[0])-eh[0]*.8)<.01)&&p[1]<ec[1]+.02;
+  hold('engine',corner,{F:(beam?4e3:2.5e3),n:4,flt:k=>'rsuc'.includes(k.k)});hold('gearbox',()=>true,{F:2200,n:2});for(const a of b.solids.gearbox.id)for(const c of b.solids.engine.id)if(dist(b.X[a],b.X[c])<.17)b.link(a,c,9e3);
   hold('battery',()=>true,{F:900,brk:1.3,n:3});hold('dash',()=>true,{F:2500,n:2});S.seats.forEach((p,i)=>{hold('seat'+i,q=>q[1]<p[1],{F:4500,n:3});});
   for(const sd of SD){const L=sd>0?'R':'L',m=b.solids['mirror'+L];const c=[...Pn['doorF'+L].id,...Pn['cage'+L].id];for(const i of m.id){const a=c.map(j=>[dist(b.X[i],b.X[j]),j]).sort((x,y)=>x[0]-y[0]).slice(0,2);for(const[,j]of a)b.link(i,j,260,{brk:1.12});}}
   // BeamNG-style: weave every nearby node pair together with beams
@@ -212,6 +218,7 @@ function finish(b){ // rest normals, same area-weighted rule the solver uses
   // folds whose offset is not along the surface normal would create fake torque: drop them
   b.bend=b.bend.filter(c=>{const o=sub(b.X[c.b],add(mul(b.X[c.a],c.wa),mul(b.X[c.c],1-c.wa))),h=dot(o,N[c.b]);c.h0=h;const l=g.len(o);return l<.004||Math.sqrt(Math.max(0,l*l-h*h))<.35*l;});}
 
+const truckRear=S=>S.truck?S.bedX:-1.95;
 // binary layout matches the structs in physics.c
 function pack(b,vis){const nN=b.X.length,dt2=b.dt*b.dt,iw=b.m.map(m=>1/m),o={nN,mass:b.mass,frame:b.frame,parts:b.parts,h:b.h,cx:b.cx};
   o.X=new Float32Array(nN*4);o.w=new Float32Array(iw);o.r=new Float32Array(b.r);o.np=new Uint16Array(b.np);o.fl=new Uint8Array(b.fl);for(let i=0;i<nN;i++){o.X.set(b.X[i],i*4);}
@@ -223,4 +230,5 @@ function pack(b,vis){const nN=b.X.length,dt2=b.dt*b.dt,iw=b.m.map(m=>1/m),o={nN,
   o.clu=b.clu.map(c=>({n:Uint32Array.from(c.nodes),stiff:c.stiff,kind:c.kind}));
   o.wheels=b.wheels.map(w=>({rim:w.rim,mount:w.mount,ain:w.ain,aout:w.aout,tire:Uint32Array.from(w.tire),n0:w.n0,n1:w.n1,ks:w.ks,cs:w.cs,pre:w.pre,Iw:w.Iw,R:w.R,steer:w.steer,mass:w.mass}));
   o.nf=b.nf;o.beam=b.mode==='beam';o.bodyN=b.wheels[0].n0;o.vis=vis;o.wheelbase=b.S.axF-b.S.axR;o.half=[b.S.Lf,b.S.W];o.skel=b.skel.map(k=>k.i);
+  {const S=b.S,f=g.rotAx([0,0,1],.28),sb=b.solids.seatb1;o.dum={...seatDummy(S),an:anchors(S,o),dash:b.solids.dash.clu,back:sb.clu,hr:add(sb.c,f([.02,.44,0])),cls:b.parts.map(p=>classOf(p.name)),box:{x:S.cowlX,y:S.cowlY,z:S.W,xr:truckRear(S)},cowl:b.skel.filter(k=>k.k==='c'&&b.X[k.i][0]>S.cowlX-.13&&b.X[k.i][1]>S.cowlY-.14).map(k=>k.i),roof:b.skel.filter(k=>k.k==='p'&&Math.abs(b.X[k.i][2])<.01).map(k=>k.i)};}
   o.beams=b.mode==='beam'?Uint32Array.from(b.dist.flatMap(d=>[d.i,d.j])):null;return o;}
