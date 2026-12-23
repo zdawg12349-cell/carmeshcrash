@@ -43,7 +43,7 @@ static Dist*D; static Bend*B; static Tri*T; static Clu*C; static Wheel*W; static
 static u32*cidx; static v3*crel; static Cand*cand; static float*ev;
 static float*tb;static u32 selfN,selfAge;static u32 nN,nD,nB,nT,nC,nW,nBo,nOb,nPa,nI,nCand,nEv,maxCand;
 static u32*cellS,*cellI; static u32 maxCells,maxCellI;
-static float gT; static u32 gStep;
+static float gT; static u32 gStep; static float dg[256]; static float shk[256];
 enum{F_TIRE=1,F_RIM=2,F_DEAD=4,F_ACT=8,F_SKEL=16,F_SKIN=32,F_SOFT=64,F_NOCOL=128};
 extern u8 __heap_base; static u32 hp;
 static void*al(u32 n){hp=(hp+15)&~15u;u32 p=hp;hp+=n;u32 need=(hp+65535)>>16,cur=__builtin_wasm_memory_size(0);if(need>cur)__builtin_wasm_memory_grow(0,need-cur);return (void*)p;}
@@ -55,7 +55,7 @@ EX(init) void init(u32 n,u32 d,u32 b,u32 t,u32 c,u32 ci,u32 w,u32 bo,u32 ob,u32 
   cidx=al(4*ci);crel=al(12*ci);maxCand=900000;cand=al(sizeof(Cand)*maxCand);ev=al(4*8*4096);
   tb=al(24*t);selfN=0;selfAge=0;maxCells=1<<17;cellS=al(4*(maxCells+2));maxCellI=t*16+800000;cellI=al(4*maxCellI);
   nCand=nEv=0;gT=0;gStep=0;
-  memset(fl,0,n);memset(dm,0,4*n);memset(sl,0,4*n);memset(cf,0,4*n);memset(Bo,0,sizeof(Body)*bo);
+  memset(fl,0,n);memset(dm,0,4*n);memset(sl,0,4*n);memset(cf,0,4*n);memset(Bo,0,sizeof(Body)*bo);memset(shk,0,sizeof shk);
 }
 EX(ptr) u32 ptr(u32 k){void*a[]={P,Q,Ve,Nr,X0,nb,np,fl,dm,sl,D,B,T,C,W,Bo,Ob,Pa,cidx,crel,ev,cf};return (u32)a[k];}
 EX(size) u32 size(u32 k){u32 a[]={sizeof(Dist),sizeof(Bend),sizeof(Tri),sizeof(Clu),sizeof(Wheel),sizeof(Body),sizeof(Obs),sizeof(Part)};return a[k];}
@@ -75,16 +75,9 @@ static void cluInertia(Clu*c){ // world inverse inertia from current rotation
   c->Ii[0]=a*s;c->Ii[1]=(I[2]*I[7]-I[1]*I[8])*s;c->Ii[2]=(I[1]*I[5]-I[2]*I[4])*s;c->Ii[3]=b*s;c->Ii[4]=(I[0]*I[8]-I[2]*I[6])*s;c->Ii[5]=(I[2]*I[3]-I[0]*I[5])*s;c->Ii[6]=d*s;c->Ii[7]=(I[1]*I[6]-I[0]*I[7])*s;c->Ii[8]=(I[0]*I[4]-I[1]*I[3])*s;}
 static void q2R(const float*q,float*R){float x=q[0],y=q[1],z=q[2],w=q[3];
   R[0]=1-2*(y*y+z*z);R[1]=2*(x*y-z*w);R[2]=2*(x*z+y*w);R[3]=2*(x*y+z*w);R[4]=1-2*(x*x+z*z);R[5]=2*(y*z-x*w);R[6]=2*(x*z-y*w);R[7]=2*(y*z+x*w);R[8]=1-2*(x*x+y*y);}
-static v3 fP,fC; // last fit: reference node and centre relative to it (sums stay small, so rounding cannot push heavy parts around)
-static void cluFit(Clu*c,int it){
-  v3 cr=V(0,0,0),p0=P3(P,cidx[c->start]);float M=0;u32 e=c->start+c->count;
-  for(u32 k=c->start;k<e;k++){u32 i=cidx[k];float m=1/P[i].w;cr=add(cr,mul(sub(P3(P,i),p0),m));M+=m;}
-  cr=mul(cr,1/M);v3 cm=add(p0,cr);c->M=M;*(v3*)c->cm=cm;fP=p0;fC=cr;
-  v3 a0=V(0,0,0),a1=a0,a2=a0;
-  for(u32 k=c->start;k<e;k++){u32 i=cidx[k];float m=1/P[i].w;v3 p=mul(sub(sub(P3(P,i),p0),cr),m),r=crel[k];
-    a0=add(a0,mul(p,r.x));a1=add(a1,mul(p,r.y));a2=add(a2,mul(p,r.z));}
-  float q[4]={c->q[0],c->q[1],c->q[2],c->q[3]};
-  for(int t=0;t<it;t++){q2R(q,c->R);float*R=c->R;v3 r0=V(R[0],R[3],R[6]),r1=V(R[1],R[4],R[7]),r2=V(R[2],R[5],R[8]);
+static void fitRot(float*cq,float*R,v3 a0,v3 a1,v3 a2,int it){
+  float q[4]={cq[0],cq[1],cq[2],cq[3]};
+  for(int t=0;t<it;t++){q2R(q,R);v3 r0=V(R[0],R[3],R[6]),r1=V(R[1],R[4],R[7]),r2=V(R[2],R[5],R[8]);
     v3 o=add(add(cross(r0,a0),cross(r1,a1)),cross(r2,a2));
     // Newton step on the rotation. (A plain gradient step lags for long thin clusters and that lag brakes every spin.)
     float xx=r0.x*a0.x+r1.x*a1.x+r2.x*a2.x,yy=r0.y*a0.y+r1.y*a1.y+r2.y*a2.y,zz=r0.z*a0.z+r1.z*a1.z+r2.z*a2.z;
@@ -95,8 +88,17 @@ static void cluFit(Clu*c,int it){
     float l=dot(o,o);if(l>1.f){o=mul(o,1/fsq(l));l=1;}
     float nx=o.x*q[3]+q[0]+o.y*q[2]-o.z*q[1],ny=o.y*q[3]+q[1]+o.z*q[0]-o.x*q[2],nz=o.z*q[3]+q[2]+o.x*q[1]-o.y*q[0],nw=q[3]-o.x*q[0]-o.y*q[1]-o.z*q[2];
     float n=1/fsq(nx*nx+ny*ny+nz*nz+nw*nw);q[0]=nx*n;q[1]=ny*n;q[2]=nz*n;q[3]=nw*n;if(l<1e-15f)break;}
-  float z=q[0]+q[1]+q[2]+q[3];if(z-z==0)for(int t=0;t<4;t++)c->q[t]=q[t];
-  q2R(c->q,c->R);}
+  float z=q[0]+q[1]+q[2]+q[3];if(z-z==0)for(int t=0;t<4;t++)cq[t]=q[t];
+  q2R(cq,R);}
+static v3 fP,fC; // last fit: reference node and centre relative to it (sums stay small, so rounding cannot push heavy parts around)
+static void cluFit(Clu*c,int it){
+  v3 cr=V(0,0,0),p0=P3(P,cidx[c->start]);float M=0;u32 e=c->start+c->count;
+  for(u32 k=c->start;k<e;k++){u32 i=cidx[k];float m=1/P[i].w;cr=add(cr,mul(sub(P3(P,i),p0),m));M+=m;}
+  cr=mul(cr,1/M);v3 cm=add(p0,cr);c->M=M;*(v3*)c->cm=cm;fP=p0;fC=cr;
+  v3 a0=V(0,0,0),a1=a0,a2=a0;
+  for(u32 k=c->start;k<e;k++){u32 i=cidx[k];float m=1/P[i].w;v3 p=mul(sub(sub(P3(P,i),p0),cr),m),r=crel[k];
+    a0=add(a0,mul(p,r.x));a1=add(a1,mul(p,r.y));a2=add(a2,mul(p,r.z));}
+  fitRot(c->q,c->R,a0,a1,a2,it);}
 static void cluSolve(Clu*c){/* right after cluFit */float s=c->stiff;for(u32 k=c->start;k<c->start+c->count;k++){u32 i=cidx[k];v3 g=add(fC,rot(c->R,crel[k]));P3(P,i)=add(P3(P,i),mul(sub(g,sub(P3(P,i),fP)),s));}}
 // apply impulse J (mass*displacement) + torque at world point p to a cluster, on array A (P or Ve)
 static void cluPush(Clu*c,N4*A,v3 p,v3 J,v3 Tq){v3 cm=*(v3*)c->cm;v3 w=rot(c->Ii,add(cross(sub(p,cm),J),Tq));v3 l=mul(J,1/c->M);
@@ -109,6 +111,14 @@ EX(setup) void setup(void){ // after JS filled arrays
     cm=mul(cm,1/M);*(v3*)c->cm0=cm;for(u32 j=c->start;j<c->start+c->count;j++)crel[j]=sub(P3(X0,cidx[j]),cm);
     for(int t=0;t<20;t++)cluFit(c,8);cluInertia(c);}
 }
+// While an undamaged car just drives, its body is one solid piece (no flapping panels, and far less to compute).
+// The driver code locks and unlocks it; wheels, tyres and suspension always run in full.
+typedef struct{u32 n1;float M;v3 cm0;float q[4],R[9];u32 on;}Rig;static Rig rg[256];
+EX(rig) void rig(u32 b,u32 n){Rig*r=rg+b;Body*o=Bo+b;r->n1=o->n0+n;r->on=0;v3 c=V(0,0,0);float M=0;for(u32 i=o->n0;i<r->n1;i++){float m=1/P[i].w;c=add(c,mul(P3(X0,i),m));M+=m;}r->M=M;r->cm0=mul(c,1/M);}
+EX(lock) void lock(u32 b,u32 on){Rig*r=rg+b;if(on&&!r->on){Clu*f=C+Bo[b].frame;for(int k=0;k<4;k++)r->q[k]=f->q[k];}r->on=on;}
+static void solid(Body*o,Rig*r,float k){u32 n0=o->n0,n1=r->n1;v3 p0=P3(P,n0),cr=V(0,0,0);for(u32 i=n0;i<n1;i++)cr=add(cr,mul(sub(P3(P,i),p0),1/P[i].w));cr=mul(cr,1/r->M);
+  v3 a0=V(0,0,0),a1=a0,a2=a0;for(u32 i=n0;i<n1;i++){v3 p=mul(sub(sub(P3(P,i),p0),cr),1/P[i].w),x=sub(P3(X0,i),r->cm0);a0=add(a0,mul(p,x.x));a1=add(a1,mul(p,x.y));a2=add(a2,mul(p,x.z));}
+  fitRot(r->q,r->R,a0,a1,a2,3);v3 c=add(p0,cr);for(u32 i=n0;i<n1;i++){v3 g=add(c,rot(r->R,sub(P3(X0,i),r->cm0)));P3(P,i)=k>=1?g:add(P3(P,i),mul(sub(g,P3(P,i)),k));}}
 // place body: yaw rotation (sy,cy), position, forward speed & wheel spin
 EX(place) void place(u32 b,float x,float y,float z,float sy,float cy,float v){Body*o=Bo+b;
   o->O[0]=__builtin_floorf(x);o->O[1]=0;o->O[2]=__builtin_floorf(z);v3 off=V(x-o->O[0],y,z-o->O[2]);
@@ -130,9 +140,13 @@ static float gWork;
 INL void actv(u32 i,float d){fl[i]|=F_ACT;float k=dm[i]+d;dm[i]=k>4?4:k;}
 // crushed metal packs together and gets harder: past the energy of a 60 mph hit, strength climbs with every joule absorbed
 // and steel is stronger the faster it is hit (strain-rate effect), which only shows above about 65 mph
+static const float kNf=.6f;
 static float kW0=340,kA=3,kCap=14,kV=1;EX(tune) void tune(float a,float b,float c,float d){kW0=a;kA=b;kCap=c;kV=d;}
-INL float packed(Body*o){float w=o->work/(o->mass*kW0)-1,q=(o->hit-29)/27;q=q>0?1+kV*q:1;q+=w>0?kA*w:0;return fmn(kCap,o->nf?1+(q-1)*.4f:q);}
-static void solveDist(u32 d0,u32 d1,float dt2,float idt2,float H){const int rev=0;const float Ht=fmn(H,2.f),r0d=.35f+.05f*fmn(4,H-1),idt=fsq(idt2);
+INL float packed(Body*o){float w=o->work/(o->mass*kW0)-1,q=(o->hit-29)/27;q=q>0?1+kV*q:1;q+=w>0?kA*w:0;return fmn(kCap,o->flags&2?1+(q-1)*kNf:q);}
+// Beam cars: joints are bolted tight while driving. A hard landing or a crash shakes them loose for a moment (shk 0..1),
+// and only then do panels swing on their mounts. A mount is soft for the first centimetre and then takes its full load.
+EX(shake) void shake(u32 b,float v){if(b<256)shk[b]=v;}
+static void solveDist(u32 d0,u32 d1,float dt2,float idt2,float H,float sh){const int rev=0;const float Ht=fmn(H,2.f),r0d=.35f+.05f*fmn(4,H-1),idt=fsq(idt2);
   int n=(int)(d1-d0);Dist*c=rev?D+d1-1:D+d0;int st=rev?-1:1;
   for(int k=0;k<n;k++,c+=st){float L=c->L;if(L<0)continue;
     N4*a=P+c->i,*b=P+c->j;v128_t pa=wasm_v128_load(a),pb=wasm_v128_load(b),d=wasm_f32x4_sub(pa,pb);
@@ -140,7 +154,7 @@ static void solveDist(u32 d0,u32 d1,float dt2,float idt2,float H){const int rev=
     float ln=fsq(l2);if(ln<1e-6f)continue;float wa=a->w,wb=b->w,ws=wa+wb;if(ws<=0)continue;float il=1/ln,e=ln-L;
     v128_t rv=wasm_f32x4_sub(d,wasm_f32x4_sub(wasm_v128_load(Q+c->i),wasm_v128_load(Q+c->j)));v128_t rd=wasm_f32x4_mul(rv,d);
     float vn=(wasm_f32x4_extract_lane(rd,0)+wasm_f32x4_extract_lane(rd,1)+wasm_f32x4_extract_lane(rd,2))*il;
-    float g=.35f+c->tau*idt,al=c->al*idt2,W0=ws+al,lam=(e+g*vn)/(ws*(1+g)+al);
+    float al=c->al;if(c->kind==4){float x=e*110;al=al*sh/(1+x*x)+1e-9f;}al*=idt2;float g=.35f+c->tau*idt,W0=ws+al,lam=(e+g*vn)/(ws*(1+g)+al);
     float hard=1+c->eps*.8f;
     if(e>0){float m=c->yT*dt2*hard*Ht,x=e-m*W0;
       if(x>0){ if(c->kind==1){Pa[c->part].hits+=1;dm[c->i]+=.02f;dm[c->j]+=.02f;if(x>.5f*m*W0&&Pa[c->part].state==1){c->L=L+x*.5f;}}
@@ -156,15 +170,15 @@ static void solveDist(u32 d0,u32 d1,float dt2,float idt2,float H){const int rev=
   }}
 static v3 bendT; // net turning moment the bend forces leave behind; handed back to the body so spin is conserved
 static const float tauB=.0011f; // seconds; only springy (beam mode) panels are soft enough to use it
-static void solveBend(u32 b0,u32 b1,float dt2,float idt2,int rev){bendT=V(0,0,0);const float idt=fsq(idt2);
+static void solveBend(u32 b0,u32 b1,float dt2,float idt2,int rev,float sh){bendT=V(0,0,0);const float idt=fsq(idt2);
   int n=(int)(b1-b0);Bend*c=rev?B+b1-1:B+b0;int st=rev?-1:1;
   for(int k=0;k<n;k++,c+=st){if(c->y<0)continue;N4*a=P+c->a,*b=P+c->b,*d=P+c->c;v3 nn=P3(Nr,c->b);float qn=Nr[c->b].w;if(qn<=0)continue;float wa=c->wa,wc=1-wa;
     float bx=b->x-wa*a->x-wc*d->x,by=b->y-wa*a->y-wc*d->y,bz=b->z-wa*a->z-wc*d->z;
     float h=bx*nn.x+by*nn.y+bz*nn.z,e=h-c->h0;
-    float ws=b->w+wa*wa*a->w+wc*wc*d->w;float W0=ws+c->al*idt2;
+    float ws=b->w+wa*wa*a->w+wc*wc*d->w;float al=c->al<0?ws*.3f-c->al*idt2*sh:c->al*idt2,W0=ws+al;
     N4*qa=Q+c->a,*qb=Q+c->b,*qd=Q+c->c;
     float vn=e-((qb->x-wa*qa->x-wc*qd->x)*nn.x+(qb->y-wa*qa->y-wc*qd->y)*nn.y+(qb->z-wa*qa->z-wc*qd->z)*nn.z-c->h0);
-    float g=c->al*idt2>ws?.5f+tauB*idt:.5f;float lam=(e+g*vn)/(ws*(1+g)+c->al*idt2);float m=c->y*dt2*(1+c->eps*.5f)*qn,mw=m*W0;
+    float g=al>ws?.5f+tauB*idt:.5f;float lam=(e+g*vn)/(ws*(1+g)+al);float m=c->y*dt2*(1+c->eps*.5f)*qn,mw=m*W0;
     if(e>mw){float x=e-mw;c->h0+=x;c->eps+=x*8;actv(c->b,x*3);gWork+=m*x;}else if(e<-mw){float x=-e-mw;c->h0-=x;c->eps+=x*8;actv(c->b,x*3);gWork+=m*x;}
     lam=clampf(lam,-m,m);bendT.x+=lam*(by*nn.z-bz*nn.y);bendT.y+=lam*(bz*nn.x-bx*nn.z);bendT.z+=lam*(bx*nn.y-by*nn.x);
     float s=lam*b->w;b->x-=nn.x*s;b->y-=nn.y*s;b->z-=nn.z*s;s=lam*wa*a->w;a->x+=nn.x*s;a->y+=nn.y*s;a->z+=nn.z*s;s=lam*wc*d->w;d->x+=nn.x*s;d->y+=nn.y*s;d->z+=nn.z*s;
@@ -277,7 +291,7 @@ static void solvePairs(float dt){const float th=.006f,far=1/(30.f*dt);
     P3(P,i)=add(P3(P,i),mul(g,wi));P3(P,r->a)=sub(P3(P,r->a),mul(g,w*pa->w));P3(P,r->b)=sub(P3(P,r->b),mul(g,u*pb->w));P3(P,r->c)=sub(P3(P,r->c),mul(g,v*pc->w));
     fl[i]|=F_ACT;}}
 static int broad(float margin,int selfc){int any=0;
-  if((selfAge++&1)==0){nCand=0;if(selfc)for(u32 a=0;a<nBo;a++){Body*x=Bo+a;if(x->amn[0]>x->amx[0])continue;buildPairs(x,x,*(v3*)x->amn,*(v3*)x->amx,fmn(.036f,.012f+24.f*margin),1);}selfN=nCand;}
+  if((selfAge++&1)==0){nCand=0;if(selfc)for(u32 a=0;a<nBo;a++){Body*x=Bo+a;if(rg[a].on||x->amn[0]>x->amx[0])continue;buildPairs(x,x,*(v3*)x->amn,*(v3*)x->amx,fmn(.036f,.012f+24.f*margin),1);}selfN=nCand;}
   nCand=selfN;
   for(u32 a=0;a<nBo;a++)for(u32 b=a+1;b<nBo;b++){Body*x=Bo+a,*y=Bo+b;v3 d=sub(*(v3*)x->O,*(v3*)y->O);v3 lo,hi;
     lo=V(fmx(x->mn[0]+d.x,y->mn[0]),fmx(x->mn[1]+d.y,y->mn[1]),fmx(x->mn[2]+d.z,y->mn[2]));hi=V(fmn(x->mx[0]+d.x,y->mx[0]),fmn(x->mx[1]+d.y,y->mx[1]),fmn(x->mx[2]+d.z,y->mx[2]));
@@ -291,12 +305,12 @@ static void partCheck(void){for(u32 k=0;k<nPa;k++){Part*p=Pa+k;if(p->kind==0||p-
     for(u32 d=o->d0;d<o->d1;d++)if(np[D[d].i]==k||np[D[d].j]==k)D[d].L=-1;for(u32 t=o->t0;t<o->t1;t++)if(T[t].part==k)T[t].flags|=2;
     for(u32 b=o->b0;b<o->b1;b++)if(np[B[b].b]==k)B[b].y=-1;
     for(u32 i=o->n0;i<o->n1;i++)if(np[i]==k){fl[i]|=F_DEAD;P[i].w=1e-9f;}}
-  else{for(u32 b=o->b0;b<o->b1;b++)if(np[B[b].b]==k)B[b].y*=.12f;}}}
+  else{for(u32 b=o->b0;b<o->b1;b++)if(np[B[b].b]==k)B[b].y*=.4f;}}}
 
 // flags: 1 self collisions
 EX(step) float step(float dt,u32 n,u32 every,u32 flags){float dt2=dt*dt,idt=1/dt,idt2=1/dt2;float wk=0;
   for(u32 s=0;s<n;s++,gStep++){
-    if(gStep%every==0||s==0){float vm=0;for(u32 b=0;b<nBo;b++){Body*o=Bo+b;normals(o);bounds(o);float x=0,y=0,z=0,m=0;Clu*f=C+o->frame;cluFit(f,3);cluInertia(f);for(u32 k=f->start;k<f->start+f->count;k++){u32 i=cidx[k];float q=1/P[i].w;x+=Ve[i].x*q;y+=Ve[i].y*q;z+=Ve[i].z*q;m+=q;}o->v[0]=x/m;o->v[1]=y/m;o->v[2]=z/m;{float sp=fsq(x*x+y*y+z*z)/m;vm=fmx(vm,sp);if(s==0)o->hit=fmx(sp,o->hit-80*dt*n);}
+    if(gStep%every==0||s==0){float vm=0;for(u32 b=0;b<nBo;b++){Body*o=Bo+b;if(!rg[b].on)normals(o);bounds(o);float x=0,y=0,z=0,m=0;Clu*f=C+o->frame;cluFit(f,3);cluInertia(f);for(u32 k=f->start;k<f->start+f->count;k++){u32 i=cidx[k];float q=1/P[i].w;x+=Ve[i].x*q;y+=Ve[i].y*q;z+=Ve[i].z*q;m+=q;}o->v[0]=x/m;o->v[1]=y/m;o->v[2]=z/m;{float sp=fsq(x*x+y*y+z*z)/m;vm=fmx(vm,sp);if(s==0)o->hit=fmx(sp,o->hit-80*dt*n);}
         // floating origin keeps float precision high anywhere on the map
         v3 c=V(__builtin_floorf((o->mn[0]+o->mx[0])*.5f+.5f),0,__builtin_floorf((o->mn[2]+o->mx[2])*.5f+.5f));if(fab(c.x)>3||fab(c.z)>3){o->O[0]+=c.x;o->O[2]+=c.z;for(u32 i=o->n0;i<o->n1;i++){P3(P,i)=sub(P3(P,i),c);P3(Q,i)=sub(P3(Q,i),c);}for(int q=0;q<3;q+=2){float e=q?c.z:c.x;o->mn[q]-=e;o->mx[q]-=e;if(o->amn[0]<1e8f){o->amn[q]-=e;o->amx[q]-=e;}}for(u32 k=o->c0;k<o->c1;k++)*(v3*)C[k].cm=sub(*(v3*)C[k].cm,c);}}
       broad(1.15f*dt*every,flags&1);}
@@ -308,8 +322,9 @@ EX(step) float step(float dt,u32 n,u32 every,u32 flags){float dt2=dt*dt,idt=1/dt
         float v2=dot(P3(Ve,i),P3(Ve,i));if(v2>14400.f)P3(Ve,i)=mul(P3(Ve,i),120/fsq(v2));
         P[i].x+=Ve[i].x*dt;P[i].y+=Ve[i].y*dt;P[i].z+=Ve[i].z*dt;}
       gWork=0;
-      {float H=packed(o);solveDist(o->d0,o->d1,dt2,idt2,H);for(int k=0;k<2;k++)if(o->nf)solveDist(o->d0,o->d0+o->nf,dt2,idt2,H);} // springy cars: extra passes keep the chassis itself stiff
-     solveBend(o->b0,o->b1,dt2,idt2,rev);cluPush(C+o->frame,P,V(0,0,0),V(0,0,0),bendT);
+      if(rg[b].on){solid(o,rg+b,.5f);for(u32 k=o->c0;k<o->c1;k++)if(C[k].kind==1)cluFit(C+k,2);wheelSolve(o,dt2);solid(o,rg+b,.5f);continue;}
+      {float H=packed(o);solveDist(o->d0,o->d1,dt2,idt2,H,shk[b]);for(int k=0;k<8;k++)if(o->nf)solveDist(o->d0,o->d0+o->nf,dt2,idt2,H,0);} // extra passes keep the chassis itself stiff
+      solveBend(o->b0,o->b1,dt2,idt2,rev,shk[b]);cluPush(C+o->frame,P,V(0,0,0),V(0,0,0),bendT);
       for(u32 k=o->c0;k<o->c1;k++){Clu*c=C+k;if(c->kind==1||c->kind==2){cluFit(c,2);cluSolve(c);}}
       wheelSolve(o,dt2);
       float w=gWork*idt2;o->work+=w;wk+=w;}
@@ -321,26 +336,34 @@ EX(step) float step(float dt,u32 n,u32 every,u32 flags){float dt2=dt*dt,idt=1/dt
   return wk;}
 
 // time (s) until something could touch something, for adaptive stepping
-EX(danger) float danger(float hz){for(u32 b=0;b<nBo;b++)bounds(Bo+b);float best=1e9f;
-  for(u32 b=0;b<nBo;b++){Body*o=Bo+b;v3 O=*(v3*)o->O;v3 v=mul(*(v3*)o->v,hz);
+EX(dangerOf) float dangerOf(u32 b){return dg[b];}
+EX(danger) float danger(float hz){for(u32 b=0;b<nBo;b++){bounds(Bo+b);dg[b]=1e9f;}float all=1e9f;
+  for(u32 b=0;b<nBo;b++){Body*o=Bo+b;float best=1e9f;v3 O=*(v3*)o->O;v3 v=mul(*(v3*)o->v,hz);
     float x0=o->mn[0]+O.x+fmn(0,v.x)-.1f,x1=o->mx[0]+O.x+fmx(0,v.x)+.1f,z0=o->mn[2]+O.z+fmn(0,v.z)-.1f,z1=o->mx[2]+O.z+fmx(0,v.z)+.1f,y0=o->mn[1]+fmn(0,v.y);
     for(u32 k=0;k<nOb;k++){Obs*q=Ob+k;if(q->mn[0]>x1||q->mx[0]<x0||q->mn[2]>z1||q->mx[2]<z0||q->mx[1]<y0-.05f)continue;best=fmn(best,len(*(v3*)o->v)>2.5f?0.f:2.f);}
     for(u32 a=b+1;a<nBo;a++){Body*p=Bo+a;v3 R=*(v3*)p->O;v3 u=mul(*(v3*)p->v,hz);
-      if(p->mn[0]+R.x+fmn(0,u.x)>x1||p->mx[0]+R.x+fmx(0,u.x)<x0||p->mn[2]+R.z+fmn(0,u.z)>z1||p->mx[2]+R.z+fmx(0,u.z)<z0)continue;best=fmn(best,len(sub(*(v3*)o->v,*(v3*)p->v))>2.5f?0.f:2.f);}
-    if(o->amn[0]<=o->amx[0])best=fmn(best,3.f);}
-  return best;}
+      if(p->mn[0]+R.x+fmn(0,u.x)>x1||p->mx[0]+R.x+fmx(0,u.x)<x0||p->mn[2]+R.z+fmn(0,u.z)>z1||p->mx[2]+R.z+fmx(0,u.z)<z0)continue;{float q=len(sub(*(v3*)o->v,*(v3*)p->v))>2.5f?0.f:2.f;best=fmn(best,q);dg[a]=fmn(dg[a],q);}}
+    if(o->v[1]<-2.f&&o->mn[1]+o->v[1]*hz<.03f)best=0; // about to land
+    if(o->amn[0]<=o->amx[0]&&!rg[b].on)best=fmn(best,3.f);dg[b]=fmn(dg[b],best);all=fmn(all,dg[b]);}
+  return all;}
 
 // ---------- recording: per-body rigid frame + 16-bit local node positions ----------
 INL short enc(float x){float a=fab(x),q;if(a<3.f)q=a*8192.f;else q=24576.f+(a-3.f)*256.f;if(q>32760.f)q=32760.f;q+=.5f;return (short)(x<0?-(int)q:(int)q);}
 EX(frameOf) void frameOf(u32 b,int w,float*out){Body*o=Bo+b;Clu*c=C+(w<0?o->frame:W[o->w0+w].rim);cluFit(c,6);
   v3 t=sub(*(v3*)c->cm,rot(c->R,*(v3*)c->cm0));out[0]=t.x+o->O[0];out[1]=t.y+o->O[1];out[2]=t.z+o->O[2];out[3]=c->q[0];out[4]=c->q[1];out[5]=c->q[2];out[6]=c->q[3];}
-// writes nodes [n0,n1) relative to frame; returns max deviation from reference
+// writes nodes [n0,n1) relative to frame as (x,y,z,-); returns max deviation from reference
 EX(encode) float encode(u32 b,int w,u32 n0,u32 n1,short*out,const short*ref){Body*o=Bo+b;Clu*c=C+(w<0?o->frame:W[o->w0+w].rim);
   v3 t=sub(*(v3*)c->cm,rot(c->R,*(v3*)c->cm0));int md=0;
-  for(u32 i=n0;i<n1;i++){v3 l=rotT(c->R,sub(P3(P,i),t));short x=enc(l.x),y=enc(l.y),z=enc(l.z);*out++=x;*out++=y;*out++=z;
-    int a=x-*ref++,e=y-*ref++,f=z-*ref++;a=a<0?-a:a;e=e<0?-e:e;f=f<0?-f:f;if(a>md)md=a;if(e>md)md=e;if(f>md)md=f;}
+  for(u32 i=n0;i<n1;i++,out+=4,ref+=4){v3 l=rotT(c->R,sub(P3(P,i),t));short x=enc(l.x),y=enc(l.y),z=enc(l.z);
+    int a=x-ref[0],e=y-ref[1],f=z-ref[2];a=a<0?-a:a;e=e<0?-e:e;f=f<0?-f:f;if(a>md)md=a;if(e>md)md=e;if(f>md)md=f;out[0]=x;out[1]=y;out[2]=z;}
   return md/8192.f;}
-EX(encodeDmg) void encodeDmg(u32 n0,u32 n1,u8*out){for(u32 i=n0;i<n1;i++){float d=dm[i]*110.f;if(d>240)d=240;*out++=(fl[i]&F_DEAD)?255:(u8)d;}}
+// fourth value of each node: its surface normal, folded onto a square and packed into two bytes
+EX(shade) void shade(u32 b){normals(Bo+b);}
+EX(encodeN) void encodeN(u32 b,int w,u32 n0,u32 n1,short*out){Body*o=Bo+b;Clu*c=C+(w<0?o->frame:W[o->w0+w].rim);
+  for(u32 i=n0;i<n1;i++,out+=4){v3 n=rotT(c->R,P3(Nr,i));float k=fab(n.x)+fab(n.y)+fab(n.z);if(!(k>1e-6f)){out[3]=0;continue;}k=1/k;float x=n.x*k,y=n.y*k;if(n.z<0){float a=(1-fab(y))*(x<0?-1.f:1.f);y=(1-fab(x))*(y<0?-1.f:1.f);x=a;}
+    int p=(int)(x*127+(x<0?-.5f:.5f)),q=(int)(y*127+(y<0?-.5f:.5f));out[3]=(short)((p<<8)|(q&255));}}
+static const float kDmgB=45;
+EX(encodeDmg) void encodeDmg(u32 n0,u32 n1,u8*out){const float K=Bo[nb[n0]].flags&2?kDmgB:110.f;for(u32 i=n0;i<n1;i++){float d=dm[i]*K;if(d>240)d=240;*out++=(fl[i]&F_DEAD)?255:(u8)d;}}
 // sparks / skids: scan nodes for fast sliding contacts
 EX(scrapes) void scrapes(u32 seed){for(u32 b=0;b<nBo;b++){Body*o=Bo+b;v3 O=*(v3*)o->O;for(u32 i=o->n0;i<o->n1;i++){float s=sl[i],f=cf[i];if(s<=0&&f<=0)continue;sl[i]=0;cf[i]=0;if(fl[i]&F_DEAD)continue;
   if(fl[i]&F_TIRE){if(s>1.2f&&P[i].y+O.y<.1f)emit(4,add(P3(P,i),O),P3(Ve,i),s);continue;}
