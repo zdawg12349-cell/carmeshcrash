@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>CarMeshCrash</title>
+<meta name="claude:search" content="A 3D car crash sandbox. Place sedans and pickup trucks on a test pad full of walls, ramps, stairs and speed bumps, give each one simple drive and turn commands, then render a true soft-body mesh or beam crash and replay it in slow motion.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>/*CSS*/</style></head><body>
+<canvas id="gl"></canvas><canvas id="wide" hidden></canvas>
+<div id="load"><b>CarMeshCrash</b><span>Building the cars…</span></div>
+<header id="top"><b>CarMeshCrash</b><nav id="tabs"><button data-p="cars" class="on">Vehicles</button><button data-p="obs">Obstacles</button><button data-p="pre">Quick crashes</button></nav><span class="sp"></span><button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="clear">Remove cars</button><button id="help" title="Help">Help</button></header>
+<aside id="left"></aside><aside id="right" hidden></aside>
+<div id="tip"></div>
+<footer id="bar"><button id="play" class="big">Preview</button><label>Render quality<select id="q"><option value="high">High</option><option value="ultra" selected>Ultra</option><option value="insane">Insane</option></select></label><button id="render" class="big hot">Render</button><span id="count"></span></footer>
+<section id="prog" hidden><div><b id="pt">Rendering</b><span id="ps"></span></div><progress id="pb"></progress><button id="stop">Stop here and watch</button></section>
+<section id="rp" hidden>
+ <div class="row"><button id="pp" class="big">Pause</button><canvas id="tl"></canvas><output id="tm"></output></div>
+ <div class="row wrap"><label class="sl">Speed <input id="spd" type="range" min="0" max="100" value="100"><output id="spo">1×</output></label><span class="seg" id="sps"><button data-s="1">1×</button><button data-s=".25">¼×</button><button data-s=".1">1/10×</button><button data-s=".03">1/33×</button></span><label class="ck"><input id="auto" type="checkbox" checked>Slow down at impact</label>
+ <span class="seg" id="cams"></span><span class="seg" id="vws"></span><button id="nextc">Next car</button><button id="snd">Sound on</button><button id="vid">Save video</button><button id="back" class="hot">Back to editor</button></div></section>
+<div id="hud" hidden></div>
+<dialog id="dlg"></dialog>
+<script>/*JS*/</script></body></html>

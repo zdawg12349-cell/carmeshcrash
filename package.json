@@ -1,0 +1,1 @@
+{"name":"carmeshcrash","private":true,"version":"1.0.0","type":"module","scripts":{"wasm":"bash tools/build-wasm.sh","build":"node tools/build.mjs","test":"node tools/crashtest.mjs"},"devDependencies":{"esbuild":"^0.28.2","mp4-muxer":"^5.2.2","three":"^0.170.0"}}
