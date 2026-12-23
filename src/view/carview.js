@@ -33,7 +33,7 @@ export class CarView{
   // the dummy sitting still, before anything runs
   sit(belt=this.belt){this.belt=belt;if(!this.dum)return;const r=restPose(this.spec,belt);this.dr.position.set(0,0,0);this.dum.pose(r,r,0,ID);}
   // see-through body, so the dummy can be watched from outside
-  xray(on){if(!!on===!!this.xr)return;this.xr=!!on;for(const[k,o]of[['paint',.13],['solid',.24]]){const m=this.mat[k];m.transparent=this.xr;m.opacity=this.xr?o:1;m.depthWrite=!this.xr;m.side=this.xr?T.FrontSide:T.DoubleSide;m.needsUpdate=true;this.meshes[k].renderOrder=this.xr?4:0;}this.meshes.glass.visible=this.meshes.lens.visible=!this.xr;}
+  xray(on){if(!!on===!!this.xr)return;this.xr=!!on;for(const[k,o]of[['paint',.13],['solid',.24]]){const m=this.mat[k];m.transparent=this.xr;m.opacity=this.xr?o:1;m.depthWrite=!this.xr;m.side=this.xr?T.FrontSide:T.DoubleSide;m.needsUpdate=true;this.meshes[k].renderOrder=this.xr?4:0;}this.meshes.glass.visible=this.meshes.lens.visible=!this.xr;this.dum?.xray(this.xr);}
   color(c){this.mat.paint.color.set(c);}
   rest(){const r=restOf(this.pk);this.pose(r,r,0);this.sit();}
   place(x,y,z,yaw){this.obj.position.set(x,y,z);this.obj.rotation.set(0,yaw,0);this.center.set(x,y+.6,z);this.q.setFromAxisAngle(new T.Vector3(0,1,0),yaw);}

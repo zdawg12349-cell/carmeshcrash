@@ -15,6 +15,7 @@ export class Sim{
     w.init(nN,nD,nB,nT,nC,nI,nW,cars.length,obstacles.length,nP);this.scr=w.scratch(4096);let mx=0;for(const c of cars)mx=Math.max(mx,c.v.nN);this.enc=w.scratch(mx*8+64);this.ref=cars.map(c=>w.scratch(c.v.nN*8+16));this.first=cars.map(()=>true);
     this.dums=[];const seat=[];cars.forEach((c,k)=>{if(!c.v.dum)return;const me=[c.belt!==false?1:0,c.bag!==false?1:0];seat.push([k,...me,1]);if(ghosts)for(const g of[[1,1],[1,0],[0,1],[0,0]])if(g[0]!==me[0]||g[1]!==me[1])seat.push([k,...g,0]);});
     const D0=cars[0].v.dum;this.dsz=seat.length?w.dumInit(seat.length,D0.links.length,D0.balls.length)/4:0;
+    const nS=cars.reduce((a,c)=>a+(c.v.stops?.length||0),0),sp=nS?w.stopInit(nS)/4:0;
     const A=k=>w.ptr(k),F=(k,n)=>new Float32Array(this.mem.buffer,A(k),n),U=(k,n)=>new Uint32Array(this.mem.buffer,A(k),n);
     const P=F(0,nN*4),Q=F(1,nN*4),X0=F(4,nN*4),nb=new Uint16Array(this.mem.buffer,A(5),nN),np=new Uint16Array(this.mem.buffer,A(6),nN),fl=new Uint8Array(this.mem.buffer,A(7),nN);
     const Df=F(10,nD*12),Du=U(10,nD*12),Bf=F(11,nB*8),Bu=U(11,nB*8),Tu=U(12,nT*4),Ts=new Uint16Array(this.mem.buffer,A(12),nT*8),Cf=F(13,nC*36),Cu=U(13,nC*36),Wf=F(14,nW*32),Wu=U(14,nW*32),Of=F(15,cars.length*36),Ou=U(15,cars.length*36),Sf=F(16,obstacles.length*24),Su=U(16,obstacles.length*24),Pf=F(17,nP*6),Pu=U(17,nP*6),ci=U(18,nI),cr=F(19,nI*3);
@@ -29,6 +30,7 @@ export class Sim{
       const q0=q;for(const a of v.wheels){const z=q*32;Wu[z]=c0+a.rim;Wu[z+1]=c0+a.mount;Wu[z+2]=a.ain+n;Wu[z+3]=a.aout+n;const tr=v.mass>2e3,[y,k]=v.beam?(a.steer?[45e3,.30]:[150e3,.40]):(a.steer?[30e3,.22]:[105e3,.30]);Wf.set([a.ks,a.cs,a.pre,.10,.12,tr?y*1.6:y,k,0,1],z+10);Wu[z+19]=i;Wu[z+20]=a.tire.length;Wf[z+21]=tr?85e3:58e3;Wf[z+22]=a.R;Wf[z+23]=0;Wf[z+24]=0;Wu[z+25]=1;Wf[z+26]=a.Iw;for(const y of a.tire)ci[i++]=y+n;q++;}
       Ou.set([n,n+v.nN,d,d+v.nD,b,b+v.nB,t,t+v.nT,c0,c,q0,q,c0+v.frame,v.beam?2:0],k*36);Ou[k*36+34]=v.nf||0;Of[k*36+35]=v.mass;n+=v.nN;d+=v.nD;b+=v.nB;t+=v.nT;p+=v.parts.length;});
     obstacles.forEach((o,k)=>{const z=k*24;Su[z]=o.t;Sf.set(o.c,z+1);Sf.set(o.R,z+4);Sf.set(o.h,z+13);Sf[z+16]=o.mu??1;Sf.set(o.mn,z+17);Sf.set(o.mx,z+20);});
+    {let z=sp;const F=new Float32Array(this.mem.buffer),U=new Uint32Array(this.mem.buffer);cars.forEach((c,k)=>{const n=this.off[k].n;for(const e of c.v.stops||[]){U.set([e[0]+n,e[1]+n,e[2]+n,k],z);F.set(e.slice(3),z+4);z+=10;}});}
     if(seat.length)this.initDum(seat);
     // rest pose placed at origin first so clusters measure rest shape
     for(let a=0;a<nN;a++){P[a*4]=X0[a*4];P[a*4+1]=X0[a*4+1];P[a*4+2]=X0[a*4+2];}
@@ -60,8 +62,9 @@ export class Sim{
         s.g+=(g-s.g)*Math.min(1,dt*60);if(this.t>.1){s.peak=Math.max(s.peak,s.g);if(s.g>12&&!car.keep){if(!s.dead)s.crash=this.t;s.dead=true;}}}s.lastv=[vx,vy,vz];if(car.v.beam){s.shk=Math.max((s.shk||0)*Math.exp(-dt/.45),this.t>.1?Math.min(1,Math.max(0,(s.g-4)/8)):0);w.shake(k,s.shk<.01?0:s.shk);} // joints loosen above about 4 g
       let dh=head-s.head;while(dh>Math.PI)dh-=2*Math.PI;while(dh<-Math.PI)dh+=2*Math.PI;s.head=head;s.yaw+=dh;const yr=dh/dt;s.yr=(s.yr||0)+(yr-(s.yr||0))*.2;
       let vt=0,steer=0,hb=0,brk=null,coast=false,acc=7,aid=null;const A=car.actions,a=A[s.k];const wb=car.v.wheelbase;
-      if(!a){s.fin=true;vt=0;brk=5.5;}
-      else{if(s.t===0){s.y0=s.aim??s.yaw;s.aim=null;}s.t+=dt;const sp=(a.speed||0)*MPH;let end=s.t>=(a.time||0);const hold=()=>Math.max(-.25,Math.min(.25,(s.y0-s.yaw)*1.6*(v<-.5?-1:1)-s.yr*.12*(v<-.5?-1:1)));
+      const hold=()=>Math.max(-.25,Math.min(.25,(s.y0-s.yaw)*1.6*(v<-.5?-1:1)-s.yr*.12*(v<-.5?-1:1)));
+      if(!a){if(!s.fin){s.fin=true;const l=A.at(-1)?.type;if(l==='turn')s.y0=s.aim;else if(!l||l==='drift')s.y0=null;}vt=0;brk=5.5;if(s.y0!=null&&Math.abs(v)>1)steer=hold();} // out of commands: brake to a stop in a straight line
+      else{if(s.t===0){s.y0=s.aim??s.yaw;s.aim=null;}s.t+=dt;const sp=(a.speed||0)*MPH;let end=s.t>=(a.time||0);
         if(a.type==='drive'){vt=sp;steer=hold();}
         else if(a.type==='reverse'){vt=-sp;steer=hold();}
         else if(a.type==='turn'){vt=sp;const dir=a.dir==='right'?-1:1,r=turnR(Math.abs(v),a.sharp),want=v/r,ang=(a.angle||90)*Math.PI/180;
@@ -70,7 +73,7 @@ export class Sim{
         else if(a.type==='coast'){coast=true;}
         else if(a.type==='drift'){hb=1;coast=s.t>.35;vt=sp;steer=(a.dir==='right'?-1:1)*.55;}
         if(end){s.k++;s.t=0;}}
-      if(s.settle>0){s.settle-=dt;if(!aid&&a&&a.type!=='drift')aid={w:Math.max(-1.5,Math.min(1.5,((s.y0??s.yaw)-s.yaw)*4)),slow:0};} // come out of the turn straight
+      if(s.settle>0){s.settle-=dt;if(!aid&&(a?a.type!=='drift':s.y0!=null))aid={w:Math.max(-1.5,Math.min(1.5,((s.y0??s.yaw)-s.yaw)*4)),slow:0};} // come out of the turn straight
       if(s.dead){coast=true;brk=null;hb=0;steer=s.steer*.98;aid=null;}
       if(aid&&upy>.75&&Math.abs(v)>1.5){let on=0;for(let j=0;j<car.v.wheels.length;j++){const z=(this.off[k].w+j)*32;if(Wf[z+29]>Wf[z+12]*.25)on++;}
         if(on>=2){const l=Math.hypot(fx,fz)||1,hx=fx/l,hz=fz/l,nx=hz,nz=-hx,side=vx*nx+vz*nz,lim=130*dt; // left of the car = (hz,-hx)
@@ -81,7 +84,7 @@ export class Sim{
       if(brk)br=brk;else if(!coast){if(vt*v>=0&&Math.abs(v)>Math.abs(vt)+.4)br=Math.min(8,(Math.abs(v)-Math.abs(vt))*2.5);else drv=Math.max(-acc,Math.min(acc,e*3));if(Math.abs(vt)<.05&&Math.abs(v)<1)br=4;}
       // feet move the pedals, they do not flip switches: ramp them, and ease off just before standstill
       if(!s.dead){if(br>1)br=Math.min(br,2.2+Math.abs(v)*2.2);const q=(x,y,up)=>x+Math.max(-40*dt,Math.min(up*dt,y-x));br=s.br=q(s.br||0,br,22);const g=s.dr||0;drv=s.dr=g+Math.max(-22*dt,Math.min(22*dt,drv-g));}
-      const jam=s.dead&&this.view.Of[k*36+30]>car.v.mass*90;if(jam&&this.t<s.crash+.7&&upy>.3)w.dig(k,1.9,dt);if(s.dead)br=Math.max(this.t>s.crash+1?3:.5,jam?Math.min(9,(this.t-s.crash-.06)*60):0); // a hard hit jams the drivetrain, so the wheels do not go on spinning
+      const jam=s.dead&&this.view.Of[k*36+30]>car.v.mass*90;if(jam&&this.t<s.crash+.7&&upy>.1)w.dig(k,1.9*Math.min(1,Math.max(.2,(upy-.35)*2.4)),dt);if(s.dead)br=Math.max(this.t>s.crash+1?3:.5,jam?Math.min(9,(this.t-s.crash-.06)*60):0); // a hard hit jams the drivetrain, so the wheels do not go on spinning
       for(let j=0;j<car.v.wheels.length;j++){const z=(wh+j)*32,W=car.v.wheels[j],f=W.steer;let st=f?s.steer:0;Wf[z+17]=Math.sin(st);Wf[z+18]=Math.cos(st);const R=W.R,surf=-Wf[z+27]*R;let T=-drv*m*R/4,B=br*m*R*(f?.30:.20)+.004*m*9.81*R/4;
         if(drv&&Math.abs(surf-v)>1.5+Math.abs(v)*.10&&(surf-v)*drv>0)T*=.15;if(br>1&&s.spd>2.5&&Math.abs(surf)<Math.abs(v)*.82)B*=.25;if(hb&&!f)B=m*9.81*R*.6,T=0;Wf[z+23]=T;Wf[z+24]=jam?-B:B;}
     });}

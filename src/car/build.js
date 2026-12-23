@@ -65,16 +65,16 @@ export function makeTub(S){const N=4000,raw=[];for(let k=0;k<=N;k++){const f=k/N
 function snapPath(pts,lens){const T=lens.reduce((a,b)=>a+b,0);let br=[];return nu=>{br=[0];let c=0;for(const l of lens){c+=l;br.push(Math.max(br.at(-1)+1,Math.round(c/T*nu)));}br[br.length-1]=nu;for(let k=br.length-2;k>0;k--)br[k]=Math.min(br[k],br[k+1]-1);return u=>{const f=u*nu;let k=0;while(k<lens.length-1&&f>br[k+1])k++;const t=(f-br[k])/(br[k+1]-br[k]);return[lerp(pts[k][0],pts[k+1][0],t),lerp(pts[k][1],pts[k+1][1],t)];};};}
 
 export function buildVehicle(id,mode,q){
-  const S=SPECS[id],b=new Builder(S,mode,q),beam=mode==='beam',{tub,sX,tY}=makeTub(S),R=S.arch,yw=S.wr,SD=[1,-1],truck=!!S.truck;
-  const zf=x=>{const cr=x>(truck?1.3:1.02)||x<(truck?-.95:-1.15);const md=x>(truck?1.3:1.02)&&x<(truck?2.25:1.62);return beam?(cr?(md?.3:1):2.4):(cr?(md?.15:.55):1);};
-  const x1c=truck?1.3:1.02;
+  const S=SPECS[id],b=new Builder(S,mode,q),beam=mode==='beam',{tub,sX,tY}=makeTub(S),R=S.arch,yw=S.wr,SD=[1,-1],truck=!!S.truck,D=S.g,two=S.doors===2;
+  const zf=x=>{const cr=x>D.xc||x<D.xr;const md=x>D.xc&&x<D.xm;return beam?(cr?(md?.3:1):2.4):(cr?(md?.15:.55):1);};
+  const x1c=D.xc;
   // --- skeleton ---
   const sp=b.part('frame');for(const[x,y,z,k]of S.frame)b.skel.push({i:b.node([x,y,z],0,.02,sp,FL.SKEL),k});
   const sk=b.skel;for(let i=0;i<sk.length;i++)for(let j=i+1;j<sk.length;j++){const p=b.X[sk[i].i],r=b.X[sk[j].i],d=dist(p,r);if(d>S.link)continue;const rr=sk[i].k==='r'&&sk[j].k==='r'||(sk[i].k==='q'&&sk[j].k==='q'&&Math.abs(p[1]-r[1])<.12&&p[1]<.7);const key=rr&&Math.abs(p[2]-r[2])<.1?'rr':sk[i].k===sk[j].k?sk[i].k:'x';
     const xm=Math.max((p[0]+r[0])/2,p[0]>x1c||r[0]>x1c?x1c+.01:-9); // any bar that reaches into the crumple zone is part of it
     b.link(sk[i].i,sk[j].i,S.zone(xm,key)*zf(xm),{brk:1.6,al:2e-9});}
   // roof bars, pillars and rails also resist bending: without these longer braces the cabin could fold like a flat cardboard box
-  const x0=truck?-.95:-1.15,x1=truck?1.3:1.02,cab=sk.map(k=>b.X[k.i]).map(p=>p[1]>.8&&p[0]>x0&&p[0]<x1);
+  const x0=D.xr,x1=D.xc,cab=sk.map(k=>b.X[k.i]).map(p=>p[1]>(truck?.8:S.floorY+.6)&&p[0]>x0&&p[0]<x1);
   for(let i=0;i<sk.length;i++)for(let j=i+1;j<sk.length;j++){if(!cab[i]||!cab[j])continue;const p=b.X[sk[i].i],r=b.X[sk[j].i],d=dist(p,r),mirror=Math.abs(p[0]-r[0])<.02&&Math.abs(p[1]-r[1])<.02&&Math.abs(p[2]+r[2])<.02;if(d<=S.link||!mirror&&d>1.2)continue;b.link(sk[i].i,sk[j].i,(mirror?45e3:10e3)*(beam?2:1),{brk:1.6,al:2e-9});}
   b.nf=b.dist.length;
   // --- outer skin ---
@@ -94,7 +94,7 @@ export function buildVehicle(id,mode,q){
     Pn['fender'+L]=arcPanel('fender'+L,sd,S.axF,thF,Math.PI+thS,[[sh,S.tbF],[sh,1],[s1,1],[s1,ts]]);
     Pn['quarter'+L]=arcPanel('quarter'+L,sd,S.axR,-thS2,Math.PI-thR,truck?[[sX(S.bedX),ts],[sX(S.bedX),1],[st,1],[st,S.tbR]]:[[s3,ts],[s3,1],[st,1],[st,S.tbR]]);
     Pn['doorF'+L]=b.panel('doorF'+L,(u,v)=>tub(lerp(s1,s2,u),lerp(ts,1,v),sd),{out:[0,0,sd],strong:1.2});
-    Pn['doorR'+L]=b.panel('doorR'+L,(u,v)=>tub(lerp(s2,s3,u),lerp(ts,1,v),sd),{out:[0,0,sd],strong:1.2});
+    Pn['doorR'+L]=b.panel((two?'side':'doorR')+L,(u,v)=>tub(lerp(s2,s3,u),lerp(ts,1,v),sd),{out:[0,0,sd],strong:two?1.5:1.2});if(two)b.pan['doorR'+L]=Pn['doorR'+L];
     const ra=sX(S.axF-R*.93),rb=truck?sX(S.axR+R*.98):sX(S.axR+R*.93);Pn['rocker'+L]=b.panel('rocker'+L,(u,v)=>tub(lerp(ra,rb,u),v*ts,sd),{out:[0,0,sd],strong:2,mat:'struct',minV:2});}
   // hood / cowl / glass / roof
   const cowlS=sX(S.cowlX),cz=tub(cowlS,1)[2],cy=tub(cowlS,1)[1];
@@ -126,11 +126,11 @@ export function buildVehicle(id,mode,q){
     Pn.bedFront=b.panel('bedFront',(u,v)=>{const p=rl(x0,1,0);return[x0,lerp(yf,p[1],v),p[2]*(u*2-1)];},{out:[-1,0,0],two:1,strong:1.4});
     Pn.cabBack=b.panel('cabBack',(u,v)=>{const a=u*2-1,p=rb(a),q=tub(s3,ts+.02);return[lerp(q[0]-.01,p[0]+.004,v),lerp(q[1],p[1]-.01,v),lerp(q[2],p[2],v)*Math.sign(a||1)*Math.abs(a)];},{out:[-1,0,0],strong:1.5});}
   // inner structure
-  const fy=S.floorY+.03,fz=S.W-.13,xF=truck?1.2:.97,xB=truck?-.86:-.95;
+  const fy=S.floorY+.03,fz=S.W-.13,xF=D.xF,xB=D.xB;
   Pn.floor=b.panel('floor',(u,v)=>{const a=v*2-1;return[lerp(xF,xB,u),fy+.11*Math.exp(-((a/.2)**2)),fz*a];},{out:[0,-1,0],two:1,mat:'struct',h:1.35});
   Pn.firewall=b.panel('firewall',(u,v)=>{const a=u*2-1;return[xF+.02-.05*v,lerp(fy,S.cowlY-.06,v),(fz-.03)*a];},{out:[1,0,0],two:1,mat:'struct',h:1.35,even:1});
-  if(!truck){Pn.trunkFloor=b.panel('trunkFloor',(u,v)=>[lerp(xB,-2.12,u),.40-.05*Math.sin(Math.PI*u),.6*(v*2-1)],{out:[0,-1,0],two:1,h:1.35});Pn.shelf=b.panel('shelf',(u,v)=>[lerp(-1.22,-1.76,v),.985,.62*(u*2-1)],{out:[0,1,0],two:1,h:1.4});}
-  Pn.radiator=b.panel('radiator',(u,v)=>[(truck?2.58:2.0),lerp(truck?.66:.32,truck?1.06:.68,v),.36*(u*2-1)],{out:[1,0,0],two:1,h:1.3,mat:'struct'});
+  if(!truck){Pn.trunkFloor=b.panel('trunkFloor',(u,v)=>[lerp(xB,D.tf[0],u),D.tf[1]-.05*Math.sin(Math.PI*u),D.tf[2]*(v*2-1)],{out:[0,-1,0],two:1,h:1.35});Pn.shelf=b.panel('shelf',(u,v)=>[lerp(D.shelf[0],D.shelf[1],v),D.shelf[2],D.shelf[3]*(u*2-1)],{out:[0,1,0],two:1,h:1.4});}
+  Pn.radiator=b.panel('radiator',(u,v)=>[D.rad[0],lerp(D.rad[1],D.rad[2],v),.36*(u*2-1)],{out:[1,0,0],two:1,h:1.3,mat:'struct'});
   for(const sd of SD)for(const[k,ax]of[['F',S.axF],['R',S.axR]]){const L=k+(sd>0?'R':'L');const zo=x=>tub(sX(x),tY(sX(x),yw+R*.7))[2]-.012,zi=S.wz-S.tw/2-.09;Pn['liner'+L]=b.panel('liner'+L,(u,v)=>{const th=lerp(-.25,Math.PI+.25,u),x=ax+Math.cos(th)*(R+.012+.02*v);return[x,yw+Math.sin(th)*(R+.012+.02*v),sd*lerp(zo(x),zi,v)];},{out:p=>[ax-p[0],yw-p[1],0],two:1,mat:'plastic',h:1.6});}
   // --- solids ---
   const E=S.engine;b.solid('engine',E.c,[E.h[0]*.8,E.h[1]*.9,E.h[2]*.9],E.m,{h:Math.max(b.h,.07)});
@@ -138,7 +138,7 @@ export function buildVehicle(id,mode,q){
   b.solid('battery',[E.c[0]+.02,E.c[1]+.1,E.h[2]+.16],[.1,.09,.08],14,{h:.12});
   S.seats.forEach((p,i)=>{const c=g.rotAx([0,0,1],.28),w=.235;b.solid('seat'+i,p,[.24,.07,w],9,{h:.16,soft:1});const n0=b.solids['seat'+i];const bk=b.solid('seatb'+i,add(p,[-.29,.36,0]),[.065,.33,w-.01],8,{h:.18,soft:1,R:c});for(const a of n0.id)for(const c2 of bk.id)if(dist(b.X[a],b.X[c2])<.24)b.link(a,c2,2500,{brk:1.8});});
   b.solid('dash',[S.dash[0],S.dash[1],0],[.15,.1,fz-.1],20,{h:.2,soft:1});
-  for(const sd of SD){const p=tub(sX(S.xBelt[0]-.13),1,sd);b.solid('mirror'+(sd>0?'R':'L'),[p[0]+.0,p[1]+(truck?.17:.10),p[2]+sd*(truck?.17:.14)],truck?[.05,.12,.09]:[.055,.065,.10],1.6,{h:.2});}
+  for(const sd of SD){const p=tub(sX(S.xBelt[0]-.13),1,sd);b.solid('mirror'+(sd>0?'R':'L'),[p[0]+.0,p[1]+D.mir[0],p[2]+sd*D.mir[1]],D.mir.slice(2),1.6,{h:.2});}
   // --- wheels ---
   for(const ax of[S.axF,S.axR])for(const sd of SD)wheel(b,S,ax,sd);
   // --- joints ---
@@ -156,7 +156,8 @@ export function buildVehicle(id,mode,q){
   b.attach(Pn.hood,(u,v,i,j,p)=>(j===p.nv&&u>=.2&&u<=.8||j===0&&Math.abs(u-.5)>=.14)&&i%st1===0,{F:220*f,Fc:2400*f,brk:1.15,n:3}); // rubber stops: the hood rests on them, but they do not hold it down
   for(const L of['L','R']){edge(Pn['fender'+L],'t0',{F:1500*f*w,brk:1+.5*z,n:3});b.attach(Pn['fender'+L],(u,v,i,j,p)=>(i===p.nu)&&j%st1===0,{F:1800*f*w,brk:1+.5*z,n:3});ribs(Pn['fender'+L],.26,{F:420*f*w,brk:1+.5*z,n:3});b.attach(Pn['fender'+L],(u,v,i,j)=>j===0&&i%(st1*2)===0,{F:260*f,n:3});
     edge(Pn['quarter'+L],'t01',{F:2600*f,n:3});ribs(Pn['quarter'+L],.24,{F:900*f,n:3});b.attach(Pn['quarter'+L],(u,v,i,j)=>j===0&&i%(st1*2)===0,{F:600*f,n:3});
-    for(const d of['doorF','doorR']){const p=Pn[d+L];edge(p,'0',{F:4200*f*w,brk:1+.7*z,n:4});edge(p,'1',{F:3000*f*w,brk:1.35,n:4});edge(p,'bt',{F:1200*f*w,brk:1.4,n:3});ribs(p,.22,{F:1300*f*w,brk:1+.6*z,n:3});}
+    if(two){edge(Pn['doorR'+L],'01bt',{F:2600*f,n:3});ribs(Pn['doorR'+L],.22,{F:1100*f,n:3});}
+    for(const d of two?['doorF']:['doorF','doorR']){const p=Pn[d+L];edge(p,'0',{F:4200*f*w,brk:1+.7*z,n:4});edge(p,'1',{F:3000*f*w,brk:1.35,n:4});edge(p,'bt',{F:1200*f*w,brk:1.4,n:3});ribs(p,.22,{F:1300*f*w,brk:1+.6*z,n:3});}
     edge(Pn['rocker'+L],'bt01',{F:4e3*f,n:3});edge(Pn['cage'+L],'bt01',{F:4.5e3*f,n:4});edge(Pn['pillarB'+L],'01',{F:4.5e3*f,n:4});}
   edge(Pn.roof,'01bt',{F:3500*f,n:3});ribs(Pn.roof,.3,{F:700*f,n:3});edge(Pn.cowl,'bt',{F:1500*f,n:3});
   edge(Pn.floor,'01bt',{F:5e3*f,n:3});ribs(Pn.floor,.22,{F:4e3*f,n:3});edge(Pn.firewall,'01bt',{F:4e3*f,n:3});ribs(Pn.firewall,.22,{F:3e3*f,n:3});
@@ -170,6 +171,9 @@ export function buildVehicle(id,mode,q){
   sm('windshield','roof',{F:1500,brk:1.8});sm('windshield','cowl',{F:1500,brk:1.8});sm('rearGlass','roof',{F:1500,brk:2});if(!truck)sm('rearGlass','trunk',{F:500,brk:1.4});else sm('rearGlass','cabBack',{F:1200,brk:2});
   // Mesh cars: how much of its mounts a panel may lose before it lets go completely
   if(!beam)for(const p of b.parts){const k=p.name==='bumperR'?'bumper':p.name.replace(/[LR]$/,'');p.loose={bumperF:.5,bumper:.4,hood:.2,trunk:.22,fender:.27,doorF:.36,doorR:.36,mirror:.2}[k]||0;p.shock={bumper:1,trunk:1,mirror:1,hood:.5,fender:.4,doorF:.25,doorR:.25,bumperF:1}[k]||0;}
+  // door edges rest on pillars and sill: [door node, two frame nodes, their shares, rest offset out / forward / up, side]
+  if(!beam)for(const sd of SD)for(const d of['doorF','doorR']){const p=Pn[d+(sd>0?'R':'L')],F=sk.filter(k=>'cp'.includes(k.k)&&b.X[k.i][2]*sd>.55*S.W);for(let j=0;j<=p.nv;j++)for(let i=0;i<=p.nu;i++){if(i>0&&i<p.nu&&j>0)continue;const k=p.at(i,j),x=b.X[k],n=F.map(q=>[dist(b.X[q.i],x),q.i]).sort((a,c)=>a[0]-c[0]).slice(0,2);if(n.length<2||n[0][0]>.45)continue;
+    const wa=n[1][0]/(n[0][0]+n[1][0]),wb=1-wa,e=sub(x,add(mul(b.X[n[0][1]],wa),mul(b.X[n[1][1]],wb)));(b.stops??=[]).push([k,n[0][1],n[1][1],wa,wb,e[2]*sd,e[0],e[1],sd]);}}
   // solids -> skeleton
   const hold=(s,pick,o)=>{const c=b.solids[s];for(const i of c.id)if(pick(b.X[i]))for(const j of b.near(b.X[i],o.n||3,o.r||.6,o.flt))b.link(i,j,o.F,{brk:o.brk||1.6});};
   const ec=E.c,eh=E.h,corner=p=>Math.abs(Math.abs(p[2]-ec[2])-eh[2]*.9)<.01&&(Math.abs(Math.abs(p[0]-ec[0])-eh[0]*.8)<.01)&&p[1]<ec[1]+.02;
@@ -218,7 +222,6 @@ function finish(b){ // rest normals, same area-weighted rule the solver uses
   // folds whose offset is not along the surface normal would create fake torque: drop them
   b.bend=b.bend.filter(c=>{const o=sub(b.X[c.b],add(mul(b.X[c.a],c.wa),mul(b.X[c.c],1-c.wa))),h=dot(o,N[c.b]);c.h0=h;const l=g.len(o);return l<.004||Math.sqrt(Math.max(0,l*l-h*h))<.35*l;});}
 
-const truckRear=S=>S.truck?S.bedX:-1.95;
 // binary layout matches the structs in physics.c
 function pack(b,vis){const nN=b.X.length,dt2=b.dt*b.dt,iw=b.m.map(m=>1/m),o={nN,mass:b.mass,frame:b.frame,parts:b.parts,h:b.h,cx:b.cx};
   o.X=new Float32Array(nN*4);o.w=new Float32Array(iw);o.r=new Float32Array(b.r);o.np=new Uint16Array(b.np);o.fl=new Uint8Array(b.fl);for(let i=0;i<nN;i++){o.X.set(b.X[i],i*4);}
@@ -229,6 +232,6 @@ function pack(b,vis){const nN=b.X.length,dt2=b.dt*b.dt,iw=b.m.map(m=>1/m),o={nN,
   o.dist=du;o.bend=bu;o.tri=tu;o.nD=b.dist.length;o.nB=b.bend.length;o.nT=b.tri.length;
   o.clu=b.clu.map(c=>({n:Uint32Array.from(c.nodes),stiff:c.stiff,kind:c.kind}));
   o.wheels=b.wheels.map(w=>({rim:w.rim,mount:w.mount,ain:w.ain,aout:w.aout,tire:Uint32Array.from(w.tire),n0:w.n0,n1:w.n1,ks:w.ks,cs:w.cs,pre:w.pre,Iw:w.Iw,R:w.R,steer:w.steer,mass:w.mass}));
-  o.nf=b.nf;o.beam=b.mode==='beam';o.bodyN=b.wheels[0].n0;o.vis=vis;o.wheelbase=b.S.axF-b.S.axR;o.half=[b.S.Lf,b.S.W];o.skel=b.skel.map(k=>k.i);
-  {const S=b.S,f=g.rotAx([0,0,1],.28),sb=b.solids.seatb1;o.dum={...seatDummy(S),an:anchors(S,o),dash:b.solids.dash.clu,back:sb.clu,hr:add(sb.c,f([.02,.44,0])),cls:b.parts.map(p=>classOf(p.name)),box:{x:S.cowlX,y:S.cowlY,z:S.W,xr:truckRear(S)},cowl:b.skel.filter(k=>k.k==='c'&&b.X[k.i][0]>S.cowlX-.13&&b.X[k.i][1]>S.cowlY-.14).map(k=>k.i),roof:b.skel.filter(k=>k.k==='p'&&Math.abs(b.X[k.i][2])<.01).map(k=>k.i)};}
+  o.stops=b.stops||null;o.nf=b.nf;o.beam=b.mode==='beam';o.bodyN=b.wheels[0].n0;o.vis=vis;o.wheelbase=b.S.axF-b.S.axR;o.half=[b.S.Lf,b.S.W];o.skel=b.skel.map(k=>k.i);
+  {const S=b.S,f=g.rotAx([0,0,1],.28),sb=b.solids.seatb1;o.dum={...seatDummy(S),an:anchors(S,o),dash:b.solids.dash.clu,back:sb.clu,hr:add(sb.c,f([.02,.44,0])),cls:b.parts.map(p=>classOf(p.name)),box:{x:S.cowlX,y:S.cowlY,z:S.W,xr:S.g.xt},cowl:b.skel.filter(k=>k.k==='c'&&b.X[k.i][0]>S.cowlX-.13&&b.X[k.i][1]>S.cowlY-.17).map(k=>k.i),roof:b.skel.filter(k=>k.k==='p'&&Math.abs(b.X[k.i][2])<.01).map(k=>k.i)};}
   o.beams=b.mode==='beam'?Uint32Array.from(b.dist.flatMap(d=>[d.i,d.j])):null;return o;}

@@ -12,6 +12,8 @@ A 3D car crash sandbox that runs in the browser. Nothing is preset: every dent i
 4. **Render** computes the crash with the full mesh. It takes as long as that crash needs, then plays back at 60 fps.
 5. In the replay: scrub, slow down to 1/100 speed, change camera, show the mesh lines or the damage map, or save a video.
 
+Five vehicles: sedan, pickup truck, SUV, sports car and hatchback. Each has its own frame, weight, crumple zone, seats and body.
+
 Mesh or Beams is a choice per car:
 
 - **Beams** is the most realistic. It is a node-and-beam car like BeamNG.drive: the front crumples in order, the cabin stays strong and the panels stay on unless they are really torn off. The hood, trunk, doors, roof, glass and engine shake for a moment after a hard landing or a hit. It also renders much faster.
@@ -22,6 +24,8 @@ An undamaged car on a normal drive does not shake at all.
 ## The crash dummy
 
 Every car has a dummy in the driver's seat. Click a car to turn its **seatbelt** and **airbags** on or off. After the crash, press **Open dummy report**: it shows the chance to survive, every injury with what caused it, whether the dummy was thrown out (and through which window), and a timeline. Click a moment in the timeline to jump the replay there. After a full Render it also shows how the same crash would have ended with the other belt and airbag choices.
+
+Every car has front airbags, a knee airbag, side airbags and curtains. The front ones fire in a hard frontal hit, the side ones when a door gets pushed in. The replay shows what they changed for the driver. The quick crash "Airbags on against off" puts two of the same car side by side.
 
 The Dummy camera and the "See inside" view show the driver through the bodywork. The injuries are estimated from the forces on the dummy with the limits used in real crash tests. It is a game, not a safety tool.
 
@@ -43,7 +47,7 @@ A crash between two Mesh cars takes several times longer than one car hitting a 
 
 - `index.html`: the whole game, built from `src`
 - `src/physics`: the solver, written in C and compiled to WebAssembly
-- `src/car`: the two cars, built entirely from code
+- `src/car`: the five cars, built entirely from code
 - `src/dummy`: the crash dummy's body and the injury report
 - `src/world`: obstacles and ready-made setups
 - `src/view`, `src/app`: drawing, editor, replay, sound, video

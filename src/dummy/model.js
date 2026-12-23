@@ -1,11 +1,11 @@
-// The crash dummy: 23 mass points, joints and contact balls, posed in the driver's seat of either car.
+// The crash dummy: 23 mass points, joints and contact balls, posed in the driver's seat of any car.
 // Same body as the solver expects (src/physics/dummy.h): point order below must not change.
 export const PT=['lumbar','sternum','T1','shL','shR','hipL','hipR','T12','elL','elR','haL','haR','knL','anL','toL','knR','anR','toR','OC','face','crown','earL','earR'];
 export const I=Object.fromEntries(PT.map((n,i)=>[n,i]));
 const M={lumbar:7,sternum:3,T1:4.2,shL:4,shR:4,hipL:8.5,hipR:8.5,T12:4,elL:2,elR:2,haL:2.2,haR:2.2,knL:5,anL:3,toL:1.2,knR:5,anR:3,toR:1.2,OC:.7,face:1,crown:1,earL:1,earR:1};
 export const REG=['head','neck','chest','belly','armL','armR','legL','legR','footL','footR'];
 export const CLS=['','seat','seat back','dashboard','windshield','side window','door','roof pillar','roof','floor','footwell','bodywork','engine','rear window','tire','','steering wheel','airbag','curtain airbag','belt','ground','obstacle','other car',''];
-const ALT={seat:1,seatb:2,dash:3,cowl:3,windshield:4,winF:5,winR:5,door:6,mirror:11,cage:7,pillarB:7,roof:8,floor:9,firewall:10,hood:11,fender:11,quarter:11,bumper:11,frontUpper:11,rearUpper:11,trunk:11,rocker:11,shelf:11,cabBack:7,bed:11,engine:12,gearbox:12,rearGlass:13,wheel:14};
+const ALT={seat:1,seatb:2,dash:3,cowl:3,windshield:4,winF:5,winR:5,door:6,mirror:11,cage:7,pillarB:7,side:6,roof:8,floor:9,firewall:10,hood:11,fender:11,quarter:11,bumper:11,frontUpper:11,rearUpper:11,trunk:11,rocker:11,shelf:11,cabBack:7,bed:11,engine:12,gearbox:12,rearGlass:13,wheel:14};
 export const classOf=n=>{let b='';for(const k in ALT)if(n.startsWith(k)&&k.length>b.length)b=k;return ALT[b]||0;};
 
 export function seatDummy(S){const p=S.seats[1],a=.28,u=[-Math.sin(a),Math.cos(a)],f=[Math.cos(a),Math.sin(a)],z0=p[2],truck=!!S.truck;
@@ -32,5 +32,5 @@ export function seatDummy(S){const p=S.seats[1],a=.28,u=[-Math.sin(a),Math.cos(a
   return{pos,mass:PT.map(n=>M[n]),links:L,balls:B,wc:c,wa:ax,z0};}
 
 // where the belt is bolted: skeleton points (two each) nearest to these spots
-export function anchors(S,v){const X=v.X,near=p=>{let b=0,d=1e9;for(const i of v.skel){const q=Math.hypot(X[i*4]-p[0],X[i*4+1]-p[1],X[i*4+2]-p[2]);if(q<d){d=q;b=i;}}return b;},t=!!S.truck,s=Math.sign(S.seats[1][2]),x=S.seats[1][0]-.24,y=S.floorY+.06;
-  return{D:[near(t?[.08,1.52,.77*s]:[-.11,1.15,.68*s]),near(t?[.08,1.23,.87*s]:[-.11,1.15,.68*s])],B:[near([x,y+.05,0]),near([x,y,.42*s])],L:[near([x,y,.85*s]),near([x,y,.85*s])]};}
+export function anchors(S,v){const X=v.X,near=p=>{let b=0,d=1e9;for(const i of v.skel){const q=Math.hypot(X[i*4]-p[0],X[i*4+1]-p[1],X[i*4+2]-p[2]);if(q<d){d=q;b=i;}}return b;},s=Math.sign(S.seats[1][2]),x=S.seats[1][0]-.24,y=S.floorY+.06;
+  return{D:S.beltD.map(p=>near([p[0],p[1],p[2]*s])),B:[near([x,y+.05,0]),near([x,y,.42*s])],L:[near([x,y,.92*S.W*s]),near([x,y,.92*S.W*s])]};}

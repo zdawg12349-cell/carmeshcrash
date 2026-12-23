@@ -41,7 +41,7 @@ typedef struct {float broke,lim,state,hits;u32 kind,body;} Part;
 static N4 *P,*Q,*Ve,*Nr,*X0; static u16*nb,*np; static u8*fl; static float*dm,*sl,*cf;static u8*lk;
 static Dist*D; static Bend*B; static Tri*T; static Clu*C; static Wheel*W; static Body*Bo; static Obs*Ob; static Part*Pa;
 static u32*cidx; static v3*crel; static Cand*cand; static float*ev;
-static float*tb;static u32 selfN,selfAge;static u32 nN,nD,nB,nT,nC,nW,nBo,nOb,nPa,nI,nCand,nEv,maxCand;
+static float*tb;static u32 selfN,selfAge;static u32 nN,nD,nB,nT,nC,nW,nBo,nOb,nPa,nI,nCand,nEv,maxCand,nSt;
 static u32*cellS,*cellI; static u32 maxCells,maxCellI;
 static float gT; static u32 gStep; static float dg[256]; static float shk[256];
 enum{F_TIRE=1,F_RIM=2,F_DEAD=4,F_ACT=8,F_SKEL=16,F_SKIN=32,F_SOFT=64,F_NOCOL=128};
@@ -49,7 +49,7 @@ extern u8 __heap_base; static u32 hp;
 static void*al(u32 n){hp=(hp+15)&~15u;u32 p=hp;hp+=n;u32 need=(hp+65535)>>16,cur=__builtin_wasm_memory_size(0);if(need>cur)__builtin_wasm_memory_grow(0,need-cur);return (void*)p;}
 
 EX(init) void init(u32 n,u32 d,u32 b,u32 t,u32 c,u32 ci,u32 w,u32 bo,u32 ob,u32 pa){
-  hp=(u32)&__heap_base; nN=n;nD=d;nB=b;nT=t;nC=c;nW=w;nBo=bo;nOb=ob;nPa=pa;nI=ci;
+  hp=(u32)&__heap_base; nN=n;nD=d;nB=b;nT=t;nC=c;nW=w;nBo=bo;nOb=ob;nPa=pa;nI=ci;nSt=0;
   P=al(16*(n+4));Q=al(16*(n+4));Ve=al(16*(n+4));Nr=al(16*(n+4));X0=al(16*(n+4));nb=al(2*n);np=al(2*n);fl=al(n);dm=al(4*n);sl=al(4*n);cf=al(4*n);lk=al(n);
   D=al(sizeof(Dist)*d);B=al(sizeof(Bend)*b);T=al(sizeof(Tri)*t);C=al(sizeof(Clu)*c);W=al(sizeof(Wheel)*w);Bo=al(sizeof(Body)*bo);Ob=al(sizeof(Obs)*ob);Pa=al(sizeof(Part)*pa);
   cidx=al(4*ci);crel=al(12*ci);maxCand=900000;cand=al(sizeof(Cand)*maxCand);ev=al(4*8*4096);
@@ -342,6 +342,15 @@ static void letGo(Body*o,int calm){static float bad[4096],all[4096];u32 lo=~0u,h
     float M=0;for(u32 a=f->start;a<f->start+f->count;a++)M+=1/P[cidx[a]].w;for(u32 a=f->start;a<f->start+f->count;a++)P3(Ve,cidx[a])=sub(P3(Ve,cidx[a]),mul(out,v*m/M));
     v3 at=add(c,*(v3*)o->O);emit(6,at,pv,4000);}}
 
+// Door frames: a door is bigger than its opening, so its edge rests on the pillars and the sill and can never be pushed through into the cabin.
+typedef struct{u32 i,a,b,body;float wa,wb,d0,tx,ty,side;}Stop;
+static Stop*St;
+EX(stopInit) u32 stopInit(u32 n){nSt=n;St=al(sizeof(Stop)*(n+1));return (u32)St;}
+static void doorStops(u32 b){Clu*f=C+Bo[b].frame;v3 X=V(f->R[0],f->R[3],f->R[6]),Y=V(f->R[1],f->R[4],f->R[7]),Z=V(f->R[2],f->R[5],f->R[8]);
+  for(u32 k=0;k<nSt;k++){Stop*s=St+k;if(s->body!=b)continue;N4*p=P+s->i,*a=P+s->a,*c=P+s->b;v3 e=sub(*(v3*)p,add(mul(*(v3*)a,s->wa),mul(*(v3*)c,s->wb)));float x=s->d0-.012f-dot(e,Z)*s->side;if(x<=0||x>.22f)continue;
+    float tx=dot(e,X)-s->tx,ty=dot(e,Y)-s->ty;if(tx*tx+ty*ty>.05f)continue; // it has come off sideways: nothing to rest on any more
+    x=fmn(x,.03f)*s->side/(p->w+s->wa*s->wa*a->w+s->wb*s->wb*c->w);*(v3*)p=add(*(v3*)p,mul(Z,x*p->w));*(v3*)a=sub(*(v3*)a,mul(Z,x*s->wa*a->w));*(v3*)c=sub(*(v3*)c,mul(Z,x*s->wb*c->w));}}
+
 #include "dummy.h"
 // flags: 1 self collisions
 EX(step) float step(float dt,u32 n,u32 every,u32 flags){float dt2=dt*dt,idt=1/dt,idt2=1/dt2;float wk=0;static float w0[256],gl[256];static v3 v0[256];for(u32 b=0;b<nBo&&b<256;b++){w0[b]=Bo[b].work;if(gT==0)gk[b]=gl[b]=0;v0[b]=*(v3*)Bo[b].v;}
@@ -360,7 +369,7 @@ EX(step) float step(float dt,u32 n,u32 every,u32 flags){float dt2=dt*dt,idt=1/dt
       gWork=0;
       if(rg[b].on){solid(o,rg+b,.5f);for(u32 k=o->c0;k<o->c1;k++)if(C[k].kind==1)cluFit(C+k,2);wheelSolve(o,dt2);solid(o,rg+b,.5f);continue;}
       {float H=packed(o);solveDist(o->d0,o->d1,dt2,idt2,H,shk[b],o->flags&2?kBoltB:kBoltM);for(int k=0;k<8;k++)if(o->nf)solveDist(o->d0,o->d0+o->nf,dt2,idt2,H,0,1e9f);} // extra passes keep the chassis itself stiff
-      solveBend(o->b0,o->b1,dt2,idt2,rev,shk[b]);cluPush(C+o->frame,P,V(0,0,0),V(0,0,0),bendT);
+      solveBend(o->b0,o->b1,dt2,idt2,rev,shk[b]);cluPush(C+o->frame,P,V(0,0,0),V(0,0,0),bendT);if(nSt)doorStops(b);
       for(u32 k=o->c0;k<o->c1;k++){Clu*c=C+k;if(c->kind==1||c->kind==2){cluFit(c,2);cluSolve(c);}}
       wheelSolve(o,dt2);
       float w=gWork*idt2;o->work+=w;wk+=w;}

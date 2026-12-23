@@ -33,3 +33,4 @@ dialog.wide{max-width:none;width:min(860px,95vw);max-height:92vh;padding:0;overf
 .sev{display:inline-block;white-space:nowrap;border-radius:5px;padding:2px 8px;font-size:12.5px;font-weight:600}.ev{list-style:none;margin:0;padding:0;display:grid;gap:5px}.ev li{display:flex;gap:10px;align-items:center;margin:0}.ev button{min-height:28px;padding:2px 9px;min-width:68px;font-variant-numeric:tabular-nums}
 .repend{position:sticky;bottom:0;background:var(--p);padding:10px 22px 14px;border-top:1px solid var(--ln);display:flex;justify-content:flex-end}
 @media(max-width:640px){.repmid{grid-template-columns:1fr}.fig svg{width:130px;margin:auto}}
+.bagline{margin:8px 0;padding:8px 12px;border-left:4px solid #1f7a45;background:#1f7a4514;font-weight:600}

@@ -27,7 +27,7 @@ static Dum*Du;static u32 nDu,nDL,nDS;static DL*dl;static DS*ds;static float dmas
 static const u32 maxDP=60000,maxDT=26000;
 //                        -    seat back dash wsh  side door pil  roof floor fw   ext  hard rgl  whl  -  steer bag curt belt gnd  obs  other
 static const float dK[DCL]={0,38e3,28e3,9e4,14e4,12e4,9e4,3e5,13e4,8e4,6e4,12e4,5e5,12e4,25e4,1e5,6e4,0,16e3,0,7e5,9e5,14e4,0};
-static const float dF[DCL]={0,3e4,3e4,7e3,14e3,9e3,14e3,4e4,16e3,2e4,5e3,14e3,9e4,9e3,3e4,3e4,7e3,0,5e3,0,2e5,2e5,2e4,0};
+static const float dF[DCL]={0,3e4,3e4,7e3,14e3,9e3,14e3,4e4,16e3,2e4,5e3,14e3,9e4,9e3,3e4,3e4,7e3,0,3e3,0,2e5,2e5,2e4,0};
 static float cur[DRG][DCL+2],fst[256][DRG][DCL+2];static float smd[256];
 //                          -  seat back dash wsh side door pil roof flr fw ext  hard rgl whl -  st bag cur blt gnd obs oth (soft layer in front of the metal, m)
 static const float give[DCL]={0,0,0,.03f,.02f,0,.02f,.01f,.01f,0,0,.02f,0,0,.02f,0,0,0,0,0,0,0,.02f,0};
@@ -59,13 +59,17 @@ static v3 closest(v3 p,v3 a,v3 b,v3 c,int*in){v3 ab=sub(b,a),ac=sub(c,a),ap=sub(
 static int isGone(Dum*d,u32 part){for(u32 k=0;k<d->ngone;k++)if(d->gone[k]==part)return 1;return 0;}
 static v3 cpt(Clu*c,const float*x){return add(*(v3*)c->cm,rot(c->R,sub(*(v3*)x,*(v3*)c->cm0)));}
 
+// puts the joints back to their real lengths without giving anything a push
+static void unbend(Dum*d,int n){for(int it=0;it<n;it++)for(u32 k=0;k<nDL;k++){DL*l=dl+k;v3 e=sub(d->p[l->i],d->p[l->j]);float L=len(e);if(L<1e-5f)continue;float x=L>l->hi?L-l->hi:L<l->lo?L-l->lo:0;if(x==0)continue;float wi=1/dmass[l->i],wj=1/dmass[l->j];v3 g=mul(e,x/(L*(wi+wj)));d->p[l->i]=sub(d->p[l->i],mul(g,wi));d->p[l->j]=add(d->p[l->j],mul(g,wj));}}
 static void rideAlong(Dum*d,float dt,int snap){Body*o=Bo+d->car;Clu*f=C+o->frame;v3 ov=*(v3*)o->v;for(int i=0;i<DNP;i++){v3 t=cpt(f,d->x0[i]);v3 q=d->p[i];if(!snap){v3 e=d->q[i];t=add(t,rot(f->R,mul(e,fmx(0,1-dt*3.f))));d->q[i]=mul(d->q[i],fmx(0,1-dt*3.f));}
     v3 v=mul(sub(t,q),1/dt);if(snap||len(sub(v,ov))>12)v=ov;d->v[i]=v;d->p[i]=t;}}
 // wide search, a few times per frame: which triangles of any car are close to which ball
 static void dumBroad(float reach){u32 np_=0;for(u32 b=0;b<nBo;b++){Body*o=Bo+b;DC*c=dc+b;
     // crash sensor: speed lost over roughly the last 25 ms, as seen from the car
     Clu*f=C+o->frame;v3 e=rotT(f->R,sub(*(v3*)c->vref,*(v3*)o->v));if(c->vref[0]==0&&c->vref[2]==0)*(v3*)c->vref=*(v3*)c->vsl=*(v3*)o->v,e=V(0,0,0);c->dv=rotT(f->R,sub(*(v3*)c->vsl,*(v3*)o->v)).x;
-    if(!c->tF&&e.x>1.3f&&e.x>.6f*fab(e.z))c->tF=dnow;if(!c->tS&&(fab(e.z)>3.2f||f->R[4]<.55f||e.x>9))c->tS=dnow;
+    if(!c->tF&&e.x>1.1f&&e.x>.6f*fab(e.z))c->tF=dnow;if(!c->tS&&(fab(e.z)>3.2f||f->R[4]<.55f||e.x>9))c->tS=dnow;
+    if(!c->tS){u32 nd=0,fast=0;v3 zz=V(f->R[2],f->R[5],f->R[8]);for(u32 i=o->n0;i<o->n1;i+=2){if(pcls[np[i]]!=C_DOOR||(fl[i]&F_DEAD)||Pa[np[i]].state>1)continue;nd++;float vz=dot(sub(P3(Ve,i),*(v3*)o->v),zz),side=dot(sub(P3(P,i),*(v3*)f->cm),zz);if(vz*side<0&&fab(vz)>3.2f)fast++;}
+      if(nd>8&&fast*12>nd)c->tS=dnow;} // pressure sensor in the doors: feels them being pushed in long before the car itself moves sideways
     for(int k=0;k<3;k++)c->vref[k]+=(o->v[k]-c->vref[k])*fmn(1,reach/.04f),c->vsl[k]+=(o->v[k]-c->vsl[k])*fmn(1,reach/.25f);}
   for(u32 b=0;b<nBo;b++){v3 lo=V(1e9f,1e9f,1e9f),hi=V(-1e9f,-1e9f,-1e9f);int any=0;float vm=0;v3 O=*(v3*)Bo[b].O;
     for(u32 k=0;k<nDu;k++){Dum*d=Du+k;if(d->car!=b||d->ride)continue;any=1;for(int i=0;i<DNP;i++){v3 p=d->p[i];lo=V(fmn(lo.x,p.x),fmn(lo.y,p.y),fmn(lo.z,p.z));hi=V(fmx(hi.x,p.x),fmx(hi.y,p.y),fmx(hi.z,p.z));vm=fmx(vm,len(sub(d->v[i],*(v3*)Bo[b].v)));}}
@@ -75,7 +79,7 @@ static void dumBroad(float reach){u32 np_=0;for(u32 b=0;b<nBo;b++){Body*o=Bo+b;D
         float x0=fmn(p.x,fmn(q.x,w.x))+s.x,x1=fmx(p.x,fmx(q.x,w.x))+s.x;if(x1<lo.x||x0>hi.x)continue;float y0=fmn(p.y,fmn(q.y,w.y))+s.y,y1=fmx(p.y,fmx(q.y,w.y))+s.y;if(y1<lo.y||y0>hi.y)continue;float z0=fmn(p.z,fmn(q.z,w.z))+s.z,z1=fmx(p.z,fmx(q.z,w.z))+s.z;if(z1<lo.z||z0>hi.z)continue;
         if(x1-x0>.8f||y1-y0>.8f||z1-z0>.8f)continue; // a ripped triangle is a hole, not a wall
         dtl[ndtl++]=(DT){x0,x1,y0,y1,z0,z1,t,a};}}
-    for(u32 k=0;k<nDu;k++){Dum*d=Du+k;if(d->car!=b||d->ride)continue;d->pr0=np_;for(u32 s=0;s<nDS;s++){v3 p=ballP(d,ds+s);float g=ds[s].r+.02f+fmn(.25f,len(sub(ballV(d,ds+s),*(v3*)Bo[b].v))*reach*1.3f);
+    for(u32 k=0;k<nDu;k++){Dum*d=Du+k;if(d->car!=b||d->ride)continue;d->pr0=np_;for(u32 s=0;s<nDS;s++){v3 p=ballP(d,ds+s);float g=ds[s].r+(d->bag&&dc[b].tS?.09f:.02f)+fmn(.25f,len(sub(ballV(d,ds+s),*(v3*)Bo[b].v))*reach*1.3f);
         for(u32 t=0;t<ndtl;t++){DT*q=dtl+t;if(p.x+g<q->x0||p.x-g>q->x1||p.y+g<q->y0||p.y-g>q->y1||p.z+g<q->z0||p.z-g>q->z1)continue;if(np_<maxDP)dpr[np_++]=(DP){s,q->t};}}
       d->prn=np_-d->pr0;}
     DC*c=dc+b;c->nn=0;for(u32 k=0;k<nOb&&c->nn<24;k++){Obs*q=Ob+k;if(q->type>8||q->mn[0]-O.x>hi.x||q->mx[0]-O.x<lo.x||q->mn[1]-O.y>hi.y||q->mx[1]-O.y<lo.y||q->mn[2]-O.z>hi.z||q->mx[2]-O.z<lo.z)continue;c->near[c->nn++]=k;}}}
@@ -89,16 +93,23 @@ INL v3 anch(const u32*n){v3 a=P3(P,n[0]),b=P3(P,n[1]);return mul(add(a,b),.5f);}
 static void turnHead(Dum*d,int a,int b,v3 ax,float cmin,v3 alt,float dt){v3 o=d->p[18],u=sub(d->p[b],d->p[a]);float L=len(u)+1e-6f,c=dot(u,ax)/L;if(c>=cmin)return;
   v3 k=cross(ax,u);k=dot(k,k)<1e-6f?alt:nrm(k);float w=dot(cross(u,sub(sub(d->v[b],d->v[a]),mul(sub(d->v[2],d->v[7]),a==18?1:0))),k)/(L*L),s=fmn((cmin-c)*1.1f,14.f*dt);w*=fmn(1,dt/NSTOP);
   for(int i=19;i<23;i++){v3 r=cross(k,sub(d->p[i],o));if(w>0)d->v[i]=sub(d->v[i],mul(r,w));d->p[i]=sub(d->p[i],mul(r,s));}}
+// driver airbag: radius, depth, how far above the wheel hub it opens, how much firmer it gets, and how much it can swallow (belted / not belted)
+#define BGR .37f
+#define BGD .42f
+#define BGY .075f
+#define BGP 3.f
+#define BGB 4000.f
+#define BGU 1600.f
 static float strap(Dum*d,int i,v3 a,int j,v3 b,float*L0,float k,float lim,float maxOut){v3 u=sub(a,d->p[i]),w=sub(b,d->p[j]);float lu=len(u),lw=len(w),L=lu+lw;if(!d->lockd){*L0=L+.012f;return 0;}
-  float x=L-*L0;if(x<=0)return 0;u=mul(u,1/lu);w=mul(w,1/lw);float vr=-dot(d->v[i],u)-dot(d->v[j],w)+dot(*(v3*)Bo[d->car].v,add(u,w));float c=.35f*2*fsq(k*9);float F=k*x+c*vr;if(F<0)return 0;
+  float x=L-*L0;if(x<=0)return 0;u=mul(u,1/lu);w=mul(w,1/lw);float vr=-dot(d->v[i],u)-dot(d->v[j],w)+dot(*(v3*)Bo[d->car].v,add(u,w));float c=.35f*2*fsq(k*9);float F=k*x*clampf(1+vr*.5f,.2f,1)+c*vr;if(F<0)return 0; /* webbing stretches for good, it is no rubber band */
   if(F>lim&&d->beltOut<maxOut){float g=(F-lim)/k;if(g>.02f)g=.02f;*L0+=g;d->beltOut+=g;F=lim;}F/=1+dDt*dDt*k/6+dDt*c/6;
   d->v[i]=add(d->v[i],mul(u,F*dDt/dmass[i]));d->v[j]=add(d->v[j],mul(w,F*dDt/dmass[j]));return F;}
 
 static void dumStep(Dum*d,float dt){dD=d;dDt=dt;Body*o=Bo+d->car;v3 O=*(v3*)o->O;{v3 s=sub(*(v3*)d->O,O);if(s.x||s.y||s.z){for(int i=0;i<DNP;i++)d->p[i]=add(d->p[i],s);*(v3*)d->O=O;}}
   Clu*f=C+o->frame;DC*c=dc+d->car;v3 ov=*(v3*)o->v;
-  if(d->ride){int first=d->ride==2;if(first)for(int i=0;i<DNP;i++)d->q[i]=V(0,0,0);cluFit(f,2);rideAlong(d,dt,first);d->ride=1;if(rg[d->car].on||first)return;d->ride=0;d->lockd=0;d->grip=3;for(int i=0;i<DNP;i++)d->q[i]=d->p[i];return;}
+  if(d->ride){int first=d->ride==2;if(first)for(int i=0;i<DNP;i++)d->q[i]=V(0,0,0);cluFit(f,2);rideAlong(d,dt,first);d->ride=1;if(rg[d->car].on||first)return;d->ride=0;d->lockd=0;d->grip=3;d->hn=0;unbend(d,120);for(int i=0;i<DNP;i++){d->q[i]=d->p[i];d->v[i]=ov;}return;}
   if(rg[d->car].on){for(int i=0;i<DNP;i++)d->q[i]=sub(rotT(f->R,sub(d->p[i],*(v3*)f->cm)),sub(*(v3*)d->x0[i],*(v3*)f->cm0));d->ride=1;return;} // back to calm driving: ease into the seat again
-  if(d->bag&&c->tS)d->tCurt=c->tS;
+  if(d->bag&&c->tS){if(!d->tCurt&&d->vis)emit(9,add(anch(d->nD),O),ov,1);d->tCurt=c->tS;}
   memset(cur,0,sizeof cur);d->cdf=0;for(int i=0;i<DNP;i++)d->v[i].y-=G*dt;
   if(len(ov)<.6f){float sp=len(mul(add(d->v[0],d->v[1]),.5f)),k=sp<1.2f?1-fmn(1,14*(1.2f-sp)*dt):1;for(int i=0;i<DNP;i++)d->v[i]=mul(d->v[i],k);} // comes to rest instead of twitching in the wreck
   // when the cabin loses this much speed at once, a body that nothing holds smashes the wheel and dash instead of being stopped by them
@@ -107,32 +118,38 @@ static void dumStep(Dum*d,float dt){dD=d;dDt=dt;Body*o=Bo+d->car;v3 O=*(v3*)o->O
   float slide=0;if(d->loose){v3 fw=V(f->R[0],f->R[3],f->R[6]),up=V(f->R[1],f->R[4],f->R[7]);slide=dot(sub(mul(add(d->v[1],d->v[0]),.5f),ov),fw);float xc=d->wc[0]+.74f,yc=d->wc[1]+.25f;
     if(slide>4)for(int i=0;i<DNP;i++){v3 l=add(rotT(f->R,sub(d->p[i],*(v3*)f->cm)),*(v3*)f->cm0),w=sub(d->v[i],ov);if(l.x>xc+.1f||l.y>yc||l.x<d->wc[0]-.35f)continue;float vx=fmx(4,dot(w,fw)),need=(yc-l.y)/fmx(.015f,(xc-l.x)/vx),dv=need-dot(w,up);if(dv<=0)continue;dv=fmn(dv,1400*dt);d->v[i]=add(d->v[i],sub(mul(up,dv),mul(fw,.3f*dv)));}}
   // --- car surfaces ---
-  for(u32 k=0;k<d->prn;){u32 si=dpr[d->pr0+k].s;v3 p=ballP(d,ds+si),pq=sub(p,mul(ballV(d,ds+si),dt));float r=ds[si].r;struct{v3 n;float pen;v3 vs;u32 cl,t;}cc[3];int nc=0;
+  const float sbag=c->tS&&d->bag?clampf((dnow-c->tS-.006f)/.014f,0,1):0;
+  for(u32 k=0;k<d->prn;){u32 si=dpr[d->pr0+k].s;v3 p=ballP(d,ds+si),pq=sub(p,mul(ballV(d,ds+si),dt));float r=ds[si].r;struct{v3 n;float pen;v3 vs;u32 cl,t;float bx;}cc[3];int nc=0;
     for(;k<d->prn&&dpr[d->pr0+k].s==si;k++){u32 ti=dpr[d->pr0+k].t;Tri*t=T+ti;if(t->flags&2)continue;u32 cl=pcls[t->part],bt=nb[t->a];if(bt!=d->car)cl=C_OTHER;else if(cl==C_WSH&&d->wsh)continue;if((cl==C_SIDE||cl==C_RGL)&&isGone(d,t->part))continue;if(slide>4&&(cl==C_DASH||cl==C_FW))continue;
-      v3 sh=bt!=d->car?sub(*(v3*)Bo[bt].O,O):V(0,0,0);v3 A=add(P3(P,t->a),sh),B_=add(P3(P,t->b),sh),D_=add(P3(P,t->c),sh);int in;v3 q=closest(p,A,B_,D_,&in),e=sub(p,q);float l=len(e);if(l>r+.12f)continue;const float r0=r;float r=r0+(cl==C_FW&&ds[si].rg>=8?.07f:give[cl]);
+      v3 sh=bt!=d->car?sub(*(v3*)Bo[bt].O,O):V(0,0,0);v3 A=add(P3(P,t->a),sh),B_=add(P3(P,t->b),sh),D_=add(P3(P,t->c),sh);int in;v3 q=closest(p,A,B_,D_,&in),e=sub(p,q);float l=len(e);if(l>r+.12f)continue;const float r0=r;float bx=0; // a side or curtain airbag fills the gap to the door, the pillar and the roof edge
+      if(sbag>0&&ds[si].rg<4&&(cl==C_SIDE||cl==C_DOOR||cl==C_PIL||(cl==C_ROOF&&ds[si].rg<2))&&l>1e-4f&&fab(dot(e,V(f->R[2],f->R[5],f->R[8])))>.4f*l)bx=(ds[si].rg<2?.075f:.055f)*sbag;float r=r0+(cl==C_FW&&ds[si].rg>=8?.07f:give[cl])+bx;
       int cross_=0;if(in){v3 n=cross(sub(B_,A),sub(D_,A));v3 Aq=add(P3(Q,t->a),sh),nq=cross(sub(add(P3(Q,t->b),sh),Aq),sub(add(P3(Q,t->c),sh),Aq));float h0=dot(sub(pq,Aq),nq),h1=dot(sub(p,A),n);cross_=h0*h1<0&&fab(h0)>1e-9f;}
       if(!cross_&&l>=r)continue;v3 n=l>1e-5f?mul(e,(cross_?-1:1)/l):V(0,1,0);float pen=cross_?fmn(r+l,1.6f*r):r-l;
       v3 vs=mul(add(add(sub(P3(P,t->a),P3(Q,t->a)),sub(P3(P,t->b),P3(Q,t->b))),sub(P3(P,t->c),P3(Q,t->c))),1/(3*dt));{v3 bv=*(v3*)Bo[bt].v,x=sub(vs,bv);float xl=len(x);if(xl>25)vs=add(bv,mul(x,25/xl));} // thin sheets rattle: ignore the buzz
-      int j=0;for(;j<nc;j++)if(dot(cc[j].n,n)>.35f)break;if(j<nc){if(pen>cc[j].pen){cc[j].n=n;cc[j].pen=pen;cc[j].vs=vs;cc[j].cl=cl;cc[j].t=ti;}}else if(nc<3){cc[nc].n=n;cc[nc].pen=pen;cc[nc].vs=vs;cc[nc].cl=cl;cc[nc].t=ti;nc++;}}
+      int j=0;for(;j<nc;j++)if(dot(cc[j].n,n)>.35f)break;if(j<nc){if(pen>cc[j].pen){cc[j].n=n;cc[j].pen=pen;cc[j].vs=vs;cc[j].cl=cl;cc[j].t=ti;cc[j].bx=bx;}}else if(nc<3){cc[nc].n=n;cc[nc].pen=pen;cc[nc].vs=vs;cc[nc].cl=cl;cc[nc].t=ti;cc[nc].bx=bx;nc++;}}
     float F0=0;v3 n0=V(0,0,0);
     for(int j=0;j<nc;j++){u32 cl=cc[j].cl;float K=dK[cl],cap=dF[cl],z=.3f;
-      if(c->tS&&d->bag&&dnow-c->tS>.02f&&ds[si].rg<2&&(cl==C_SIDE||cl==C_DOOR||cl==C_PIL)&&fab(rotT(f->R,cc[j].n).z)>.5f){K=dK[C_CURT];cap=dF[C_CURT];z=.6f;cl=C_CURT;} // curtain airbag between head and side
-      float F=dhit(d,si,cc[j].n,cc[j].pen,cc[j].vs,cl,K,cap,z,cl<=C_BACK?.6f:.4f,r+(cl==C_FW?.07f:give[cl]));
+      const float gv=give[cl]+cc[j].bx;if(cc[j].bx>0){z=.6f;if(ds[si].rg<2){K=dK[C_CURT];cap=dF[C_CURT];cl=C_CURT;}else{K*=.35f;cap=ds[si].rg==2?2600:5200;}} // cloth and gas instead of metal
+      float F=dhit(d,si,cc[j].n,cc[j].pen,cc[j].vs,cl,K,cap,z,cl<=C_BACK?.6f:.4f,r+(cl==C_FW?.07f:gv));
       if(j==0){F0=F;n0=cc[j].n;}else if(dot(n0,cc[j].n)<-.3f&&cl!=C_SEAT){float s=fmn(F0,F);if(s>d->crush[ds[si].rg])d->crush[ds[si].rg]=s;}
       if(cl==C_WSH){float vn=-dot(sub(ballV(d,ds+si),cc[j].vs),cc[j].n);if(vn>0)d->eW+=F*vn*dt;Tri*t=T+cc[j].t;if(d->vis&&F>400){dm[t->a]+=.004f;dm[t->b]+=.004f;dm[t->c]+=.004f;}
         if(d->eW>1300||F>12e3){d->wsh=1;d->tHole=dnow;*(v3*)d->hx=add(p,O);if(d->vis){u32 pt=t->part;v3 v=ballV(d,ds+si);emit(8,add(p,O),v,(float)pt);for(u32 i=o->n0;i<o->n1;i++)if(np[i]==pt){v3 e=sub(P3(P,i),p);float l=len(e);if(l<.36f)fl[i]|=F_DEAD|F_NOCOL;else if(l<1.f)dm[i]+=.12f*(1.2f-l);}}}}
       else if((cl==C_SIDE||cl==C_RGL)&&F>2600&&-dot(sub(ballV(d,ds+si),cc[j].vs),cc[j].n)>(o->work>o->mass*8?2.f:7.f)&&d->ngone<8){Tri*t=T+cc[j].t;d->gone[d->ngone++]=t->part;if(cl==C_SIDE)d->tSide=dnow;if(d->vis&&Pa[t->part].state==0)Pa[t->part].hits=Pa[t->part].lim+1;}}}
   // --- steering wheel, airbag, head restraint ---
   {Clu*q=C+d->dash;v3 wc=cpt(q,d->wc),wa=rot(q->R,*(v3*)d->wa);v3 vw=V(0,0,0);for(u32 k=q->start;k<q->start+q->count;k++)vw=add(vw,mul(P3(Ve,cidx[k]),1.f/q->count));{v3 x=sub(vw,ov);float xl=len(x);if(xl>30)vw=add(ov,mul(x,30/xl));}
-    float tb_=dnow-c->tF,fi=0;if(c->tF&&d->bag&&d->state<1){if(!d->tBag&&tb_>.006f)d->tBag=dnow;float u=clampf((tb_-.006f)/.026f,0,1);fi=u*u*(3-2*u);if(tb_>.13f)fi*=fmx(.18f,1-(tb_-.13f)*1.6f);}d->bagK=fi;const float bleft=clampf(1.8f-d->eB/(d->belt&&!d->beltBroke?1300.f:600.f),.12f,1); // the bag can only swallow so much: a whole unbelted body squeezes it flat
+    float tb_=dnow-c->tF,fi=0;if(c->tF&&d->bag&&d->state<1){if(!d->tBag&&tb_>.002f){d->tBag=dnow;if(d->vis)emit(9,add(wc,O),add(ov,mul(wa,3)),0);}float u=clampf((tb_-.002f)/.017f,0,1);fi=u*u*(3-2*u);if(tb_>.13f)fi*=fmx(.18f,1-(tb_-.13f)*1.6f);}d->bagK=fi;const float bleft=clampf(1.8f-d->eB/(d->belt&&!d->beltBroke?BGB:BGU),.12f,1); // the bag can only swallow so much: a whole unbelted body squeezes it flat
+    const v3 wu=nrm(sub(V(f->R[1],f->R[4],f->R[7]),mul(wa,dot(V(f->R[1],f->R[4],f->R[7]),wa))));const v3 bc=add(wc,mul(wu,BGY)); // it opens a little above the hub, where the face is
     for(u32 si=0;si<nDS;si++){u32 rgi=ds[si].rg;v3 p=ballP(d,ds+si),e=sub(p,wc);float a=dot(e,wa);v3 rd=sub(e,mul(wa,a));float rl=len(rd),r=ds[si].r;
-      if(fi>.05f&&rgi<=5&&rl<.33f+.3f*r&&a>-.05f){float qx=rl/(.33f+.3f*r),h=.31f*fi*fsq(1-qx*qx)+.03f,pen=h+r*.8f-a;if(pen>0){float k=(rgi==0?5e3f:rgi==1?2e3f:rgi==2?8e3f:2e3f)*bleft,m=ballM(ds+si);v3 vr=sub(ballV(d,ds+si),vw);float vn=-dot(vr,wa),cc_=1.1f*fsq(k*m);float F=k*pen*fmx(.25f,fi)+cc_*clampf(vn,-15,40);F=clampf(F,0,(rgi==0?1350:rgi==2?1600:900)*(.25f+.75f*bleft));if(vn>0)d->eB+=F*vn*dt;F/=1+dt*(cc_+dt*k)/m;ballJ(d,ds+si,sub(mul(wa,F*dt),mul(vr,fmn(.25f*dt*60,.5f)*0)));note(d,rgi,C_BAG,F,vn);if(rgi==2)d->cdf+=F/400e3f;}}
+      if(fi>.05f&&rgi<=5&&a>-.05f){v3 eb=sub(p,bc);eb=sub(eb,mul(wa,dot(eb,wa)));float R_=BGR+.3f*r,qx=len(eb)/R_;qx*=qx;qx*=qx;if(qx<1){float h=BGD*fi*fsq(1-qx)+.03f,pen=h+r*.8f-a;if(pen>0){
+        // soft at first touch, much firmer when squeezed: slow hits land softly and fast ones are still stopped before the wheel
+        float x=pen/(BGD*.62f),k=(rgi==0?1.8e3f:rgi==1?1e3f:rgi==2?4e3f:2e3f)*(1+BGP*x*x*x)*bleft,m=ballM(ds+si);v3 vr=sub(ballV(d,ds+si),vw);float vn=-dot(vr,wa),cc_=.9f*fsq(k*m);
+        float F=k*pen*fmx(.25f,fi)*clampf(1+vn*.6f,.08f,1)+cc_*clampf(vn,-15,40);F=clampf(F,0,(rgi==0?1700:rgi==1?800:rgi==2?1700:900)*(.25f+.75f*bleft)*(1+.7f*clampf((x-1)*2,0,1)));/* the gas escapes: it does not throw anybody back */if(vn>0)d->eB+=F*vn*dt;F/=1+dt*(cc_+dt*k)/m;ballJ(d,ds+si,mul(wa,F*dt));note(d,rgi,C_BAG,F,vn);if(rgi==2)d->cdf+=F/420e3f;}}}
       if(d->eC<3600&&!d->loose&&rgi<8){float rr=fmn(rl,.185f);v3 cp=add(wc,rl>1e-5f?mul(rd,rr/rl):V(0,0,0));v3 e2=sub(p,cp);float l=len(e2),pen=r+.016f-l;if(pen>0&&l>1e-4f&&(rl>.10f||rl<.07f||r>.06f)){v3 n=mul(e2,1/l);if(a<0&&rl<.185f&&dot(n,wa)<0&&rgi!=6&&rgi!=7)n=mul(n,-1);if((rgi==4||rgi==5)&&d->grip)continue;float vn=-dot(sub(ballV(d,ds+si),vw),n);float F=dhit(d,si,n,pen,vw,C_STEER,dK[C_STEER],rgi==0?3.4e3f:rgi==2?3.2e3f:rgi==3?3e3f:1.6e3f,.35f,.3f,r);if(vn>0)d->eC+=F*vn*dt;}}}
     for(int h=0;h<2;h++)if(d->grip&(1<<h)){int i=10+h;v3 off=sub(*(v3*)d->x0[i],*(v3*)d->wc);v3 g=add(wc,rot(q->R,off)),e=sub(g,d->p[i]);float l=len(e);if(l>.09f){d->grip&=~(1u<<h);continue;}v3 J=add(mul(e,3500*dt),mul(sub(vw,d->v[i]),45*dt));float jl=len(J);if(jl>260*dt)J=mul(J,260*dt/jl);d->v[i]=add(d->v[i],mul(J,1/dmass[i]));}
     Clu*sb=C+d->back;v3 hr=cpt(sb,d->hr),hz=V(sb->R[2],sb->R[5],sb->R[8]);for(u32 si=0;si<nDS;si++)if(ds[si].rg<2){v3 p=ballP(d,ds+si),e=sub(p,hr);float z=clampf(dot(e,hz),-.1f,.1f);e=sub(e,mul(hz,z));float l=len(e),pen=ds[si].r+.06f-l;if(pen>0&&l>1e-4f){v3 vs=V(0,0,0);for(u32 k=sb->start;k<sb->start+sb->count;k++)vs=add(vs,mul(P3(Ve,cidx[k]),1.f/sb->count));dhit(d,si,mul(e,1/l),pen,vs,C_BACK,3e4,2e4,.4f,.4f,ds[si].r);}}}
   // --- knee bolster under the dash ---
   if(!d->loose){Clu*q=C+d->dash;v3 n=rot(q->R,V(-1,0,0)),vb=V(0,0,0);int got=0;float bx=d->wc[0]+.20f,by=d->wc[1]-.03f;for(u32 si=0;si<nDS;si++){if(ds[si].rg!=6&&ds[si].rg!=7)continue;float r=ds[si].r;v3 e=add(rotT(q->R,sub(ballP(d,ds+si),*(v3*)q->cm)),*(v3*)q->cm0);float pen=e.x+r-bx;
-    if(pen<=0||pen>.2f||e.y>by||e.y<by-.36f||fab(e.z)>.8f)continue;if(!got){got=1;for(u32 k=q->start;k<q->start+q->count;k++)vb=add(vb,mul(P3(Ve,cidx[k]),1.f/q->count));}dhit(d,si,n,pen,vb,C_DASH,7e4,7000,.35f,.3f,.15f);}}
+    if(pen<=0||pen>.2f||e.y>by||e.y<by-.36f||fab(e.z)>.8f)continue;if(!got){got=1;for(u32 k=q->start;k<q->start+q->count;k++)vb=add(vb,mul(P3(Ve,cidx[k]),1.f/q->count));}if(d->bagK>.3f)dhit(d,si,n,pen,vb,C_DASH,4e4,4200,.5f,.3f,.17f);else dhit(d,si,n,pen,vb,C_DASH,7e4,7000,.35f,.3f,.15f);}}
   // --- ground and obstacles ---
   for(u32 si=0;si<nDS;si++){v3 p=ballP(d,ds+si);float r=ds[si].r;if(p.y+O.y<r)dhit(d,si,V(0,1,0),r-p.y-O.y,V(0,0,0),C_GND,dK[C_GND],dF[C_GND],.35f,.7f,r);int in=0; // a dummy that starts inside something must get clear of it before it can hit it, or it would be shot out
     for(u32 k=0;k<c->nn;k++){Obs*b=Ob+c->near[k];v3 n;float pen;if(obsHit(b,sub(add(p,O),*(v3*)b->c),r,&n,&pen)){in=1;if(d->clr[si])dhit(d,si,n,fmn(pen,r*1.6f),V(0,0,0),C_OBS,dK[C_OBS],dF[C_OBS],.35f,.6f,r);}}if(!in)d->clr[si]=1;}
