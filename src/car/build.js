@@ -69,6 +69,7 @@ export function buildVehicle(id,mode,q){
   const sp=b.part('frame');for(const[x,y,z,k]of S.frame)b.skel.push({i:b.node([x,y,z],0,.02,sp,FL.SKEL),k});
   const sk=b.skel;for(let i=0;i<sk.length;i++)for(let j=i+1;j<sk.length;j++){const p=b.X[sk[i].i],r=b.X[sk[j].i],d=dist(p,r);if(d>S.link)continue;const rr=sk[i].k==='r'&&sk[j].k==='r'||(sk[i].k==='q'&&sk[j].k==='q'&&Math.abs(p[1]-r[1])<.12&&p[1]<.7);const key=rr&&Math.abs(p[2]-r[2])<.1?'rr':sk[i].k===sk[j].k?sk[i].k:'x';
     b.link(sk[i].i,sk[j].i,S.zone((p[0]+r[0])/2,key)*(q.stiff||1),{brk:1.6,al:2e-9});}
+  b.nf=beam?b.dist.length:0;
   // --- outer skin ---
   const xsF=t=>{let s=sX(S.axF+R*.9);for(let k=0;k<4;k++){const y=tub(s,t)[1];s=sX(S.axF+Math.sqrt(Math.max(.0004,R*R-(y-yw)**2)));}return s;},xsR=t=>{let s=sX(S.axR-R*.9);for(let k=0;k<4;k++){const y=tub(s,t)[1];s=sX(S.axR-Math.sqrt(Math.max(.0004,R*R-(y-yw)**2)));}return s;};
   const sh=sX(S.xh),st=sX(S.xTail),cap=f=>{const m=new Map();return t=>{const k=Math.round(t*4000);if(!m.has(k))m.set(k,f(t));return m.get(k);};},eF=cap(xsF),eR=cap(xsR),sgn=x=>x<0?-1:1;
@@ -177,9 +178,21 @@ export function buildVehicle(id,mode,q){
   b.frame=b.clu.length;b.clu.push({nodes:sk.filter(k=>'cp'.includes(k.k)).map(k=>k.i),stiff:0,kind:0});
   let cx=0;for(let i=0;i<b.m.length;i++)cx+=b.m[i]*b.X[i][0];cx/=b.mass;b.cx=cx;
   const wmass=b.wheels[0].mass,wb0=S.axF-S.axR,sprung=b.mass-4*wmass;for(const w of b.wheels){const fr=w.c[0]>0;const share=(fr?(cx-S.axR):(S.axF-cx))/wb0/2;w.pre=sprung*share*9.81;const f0=(fr?1.45:1.5)*(truck?1.1:1);w.ks=sprung*share*(2*Math.PI*f0)**2;w.cs=2*.34*Math.sqrt(w.ks*sprung*share);}
+  if(beam)springy(b,truck);
   finish(b);const vis=dress(b,S,Pn,{tub,sX,tY,green,rIn,RL,sh,st,s1,s2,s3,eF,eR,wb,wt,rt,rb,belt,hoodB});
   return pack(b,vis);
 }
+
+// Beam cars are springy like a node-and-beam game: panels, glass, engine and body shell sit on real springs with light
+// damping, so a landing or a hit leaves them shaking for a moment. The shake is never scripted.
+// Numbers are natural frequencies in Hz: [how it hangs on the car, how the sheet itself bends]; 0 = left stiff.
+const SHAKE={hood:[34,260],trunk:[32,260],bumperF:[24,150],bumperR:[24,150],frontUpper:[30,160],fenderL:[30,140],fenderR:[30,140],doorFL:[21,110],doorFR:[21,110],doorRL:[23,110],doorRR:[23,110],roof:[42,300],windshield:[0,420],rearGlass:[0,420],rearUpper:[40,200],bedWallL:[36,200],bedWallR:[36,200],radiator:[22,0],engine:[24,0],gearbox:[26,0],battery:[22,0],dash:[28,0],mirrorL:[110,0],mirrorR:[110,0],linerFL:[24,0],linerFR:[24,0],linerRL:[24,0],linerRR:[24,0]};
+function springy(b,truck){const nm=b.parts.map(p=>p.name),M={},own=new Map(),hold=n=>truck&&/fender|bedWall|engine|gearbox|frontUpper|rearUpper/.test(n),f=n=>hold(n)?99:SHAKE[n]?.[0]||99;for(let i=0;i<b.np.length;i++)M[nm[b.np[i]]]=(M[nm[b.np[i]]]||0)+b.m[i];
+  for(const d of b.dist){const a=nm[b.np[d.i]],c=nm[b.np[d.j]];if(a===c){if(a==='frame'){d.al=Math.max(d.al,.0002*d.L/Math.min(d.F,60e3));}continue;}
+    // the looser (lower frequency) of the two parts owns the spring
+    const fa=f(a),fc=f(c),k=fa<=fc?a:c;if(f(k)===99||/win|Glass/.test(a+c))continue;if(!own.has(k))own.set(k,[]);own.get(k).push(d);}
+  for(const[k,L]of own){const w=2*Math.PI*SHAKE[k][0]*(truck&&k.startsWith('bumper')?1.35:.85),K=2.2*M[k]*w*w/L.length;for(const d of L){d.al=1/K;d.tau=2*.045/w;}}
+  for(const c of b.bend){const n=nm[b.np[c.b]],q=SHAKE[n];if(!q||!q[1]||hold(n))continue;const w=2*Math.PI*q[1]*.85;c.al=Math.max(c.al,1/(w*w*b.dt*b.dt));c.Ly*=10;}}
 
 function wheel(b,S,ax,sd){const R=S.wr,w=S.tw,c=[ax,R,sd*S.wz],pt=b.part('wheel'+b.wheels.length),n0=b.X.length,rr=R*.66,big=S.truck?1.35:1;
   const hub=[-1,1].map(k=>b.node([ax,R,c[2]+k*.09],8*big,.02,pt,FL.RIM)),rimN=[...hub],tire=[];
@@ -201,11 +214,11 @@ function finish(b){ // rest normals, same area-weighted rule the solver uses
 function pack(b,vis){const nN=b.X.length,dt2=b.dt*b.dt,iw=b.m.map(m=>1/m),o={nN,mass:b.mass,frame:b.frame,parts:b.parts,h:b.h,cx:b.cx};
   o.X=new Float32Array(nN*4);o.w=new Float32Array(iw);o.r=new Float32Array(b.r);o.np=new Uint16Array(b.np);o.fl=new Uint8Array(b.fl);for(let i=0;i<nN;i++){o.X.set(b.X[i],i*4);}
   const D=new ArrayBuffer(48*b.dist.length),df=new Float32Array(D),du=new Uint32Array(D);b.dist.forEach((d,k)=>{const q=k*12,W=iw[d.i]+iw[d.j]+d.al/dt2;let yT=d.F,yC=d.Fc;if(d.sT!==undefined){yT=Math.min(yT,d.sT*d.L/(W*dt2));yC=Math.min(yC,d.sC*d.L/(W*dt2));}else{const c=.22*d.L/(W*dt2);yT=Math.min(yT,c);yC=Math.min(yC,c);}
-    du[q]=d.i;du[q+1]=d.j;df[q+2]=df[q+3]=d.L;df[q+4]=d.al;df[q+5]=yT;df[q+6]=yC;df[q+7]=d.brk;du[q+8]=d.part;du[q+9]=d.kind;});
+    du[q]=d.i;du[q+1]=d.j;df[q+2]=df[q+3]=d.L;df[q+4]=d.al;df[q+5]=yT;df[q+6]=yC;df[q+7]=d.brk;du[q+8]=d.part;du[q+9]=d.kind;df[q+11]=d.tau||0;});
   const Bb=new ArrayBuffer(32*b.bend.length),bf=new Float32Array(Bb),bu=new Uint32Array(Bb);b.bend.forEach((c,k)=>{const q=k*8,ws=iw[c.b]+c.wa**2*iw[c.a]+(1-c.wa)**2*iw[c.c],al=c.al*ws*dt2;bu[q]=c.a;bu[q+1]=c.b;bu[q+2]=c.c;bf[q+3]=c.wa;bf[q+4]=c.h0;bf[q+5]=al;bf[q+6]=c.Ly/((ws+al/dt2)*dt2);});
   const Tb=new ArrayBuffer(16*b.tri.length),tu=new Uint32Array(Tb),ts=new Uint16Array(Tb);b.tri.forEach((t,k)=>{tu.set(t.t,k*4);ts[k*8+6]=t.part;ts[k*8+7]=t.fl;});
   o.dist=du;o.bend=bu;o.tri=tu;o.nD=b.dist.length;o.nB=b.bend.length;o.nT=b.tri.length;
   o.clu=b.clu.map(c=>({n:Uint32Array.from(c.nodes),stiff:c.stiff,kind:c.kind}));
   o.wheels=b.wheels.map(w=>({rim:w.rim,mount:w.mount,ain:w.ain,aout:w.aout,tire:Uint32Array.from(w.tire),n0:w.n0,n1:w.n1,ks:w.ks,cs:w.cs,pre:w.pre,Iw:w.Iw,R:w.R,steer:w.steer,mass:w.mass}));
-  o.bodyN=b.wheels[0].n0;o.vis=vis;o.wheelbase=b.S.axF-b.S.axR;o.half=[b.S.Lf,b.S.W];o.skel=b.skel.map(k=>k.i);
+  o.nf=b.nf;o.bodyN=b.wheels[0].n0;o.vis=vis;o.wheelbase=b.S.axF-b.S.axR;o.half=[b.S.Lf,b.S.W];o.skel=b.skel.map(k=>k.i);
   o.beams=b.mode==='beam'?Uint32Array.from(b.dist.flatMap(d=>[d.i,d.j])):null;return o;}

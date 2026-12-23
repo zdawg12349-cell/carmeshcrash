@@ -12,7 +12,11 @@ A 3D car crash sandbox that runs in the browser. Nothing is preset: every dent i
 4. **Render** computes the crash with the full mesh. It takes as long as that crash needs, then plays back at 60 fps.
 5. In the replay: scrub, slow down to 1/100 speed, change camera, show the mesh lines or the damage map, or save a video.
 
-Mesh or Beams is a choice per car. Mesh is thousands of small sheet-metal pieces and is the most realistic. Beams is a node-and-beam frame like BeamNG.drive and renders much faster.
+Mesh or Beams is a choice per car. Mesh is thousands of small sheet-metal pieces and is the most realistic. Beams is a node-and-beam frame like BeamNG.drive: it renders much faster, and the hood, trunk, bumpers, doors, roof, glass and engine hang on springy links, so they shake after a landing or a hit.
+
+Turns: every turn command really turns, at any speed. The driver gets extra grip that a real car would not have, and slows down in very fast turns. If something solid is in the way before the turn, the editor shortens the drive before it, or marks the commands that will never happen.
+
+Replays are drawn at 1440p. With "1440p, smooth" the picture drops in resolution only while playing, and only if the computer cannot hold 60 fps; pausing brings back the full 1440p. "1440p always", 1080p and 720p are in the same menu, and saved videos can be 1440p too.
 
 ## Render quality
 

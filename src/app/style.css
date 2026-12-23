@@ -22,3 +22,5 @@ p.n{margin:6px 0;color:var(--mut);font-size:13px}
 #load{position:fixed;inset:0;z-index:9;background:var(--p);display:grid;place-content:center;text-align:center;gap:4px}#load b{font-size:34px;letter-spacing:-.03em}
 dialog{border:0;border-radius:12px;padding:20px 22px;max-width:560px;background:var(--p);color:var(--ink)}dialog h2{margin:0 0 8px}dialog li{margin:5px 0}dialog::backdrop{background:#0007}
 @media(max-width:900px){#left{width:180px}#right{width:270px}#count{display:none}}
+
+.warn{margin:6px 0 0;color:#b3180d;font-size:12px;line-height:1.35}.rs{display:flex;align-items:center;gap:7px}

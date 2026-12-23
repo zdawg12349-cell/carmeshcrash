@@ -25,6 +25,8 @@ export const KINDS={
   gate:{name:'Low bridge',f:()=>[B([0,1.0,-2.8],[.5,1.0,.4],'concrete'),B([0,1.0,2.8],[.5,1.0,.4],'concrete'),B([0,1.55,0],[.45,.32,3.2],'stripe')]},
   ditch:{name:'Potholes / ridges',f:()=>[0,1,2,3,4,5,6].map(i=>B([i*1.5-4.5,.045,(i%2?1:-1)*1.0],[.32,.045,1.0],'asphalt2'))},
 };
+// things a car cannot drive over or up, used for the route warning in the editor
+export const BLOCKS=new Set(['wall','bigwall','halfwall','pole','poles','gate','jersey','bollards','pyramid','dome']);
 // default layout: [kind, x, z, yaw(deg)]
 export const LAYOUT=[
   ['bigwall',48,0,0],['wall',48,-14,0],['halfwall',48,12.5,0],['pole',46,24,0],['gate',46,36,0],

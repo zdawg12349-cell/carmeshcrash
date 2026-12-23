@@ -1,7 +1,7 @@
 // Headless validation: known crash tests, checked against real-world numbers.
 import fs from 'fs';import {buildVehicle} from '../src/car/build.js';import {Sim} from '../src/physics/sim.js';import {expand} from '../src/world/obstacles.js';
 const bytes=fs.readFileSync(new URL('../build/physics.wasm',import.meta.url));
-export async function run({wasm,cars,items=[],h=.06,sub=40,T=1,mode='mesh',log}){const sim=await Sim.create(wasm?fs.readFileSync(wasm):bytes),cache={};
+export async function run({wasm,cars,items=[],h=.06,sub=40,T=1,mode='mesh',log,tune}){const sim=await Sim.create(wasm?fs.readFileSync(wasm):bytes),cache={};if(tune)sim.w.tune(...tune);
   const cs=cars.map(c=>({...c,v:cache[c.id+(c.mode||mode)]??=buildVehicle(c.id,c.mode||mode,{h:(c.mode||mode)==='beam'?.2:h,dt:1/(sub*60)}),actions:c.actions||[]}));sim.init({cars:cs,obstacles:expand(items),sub,maxTime:T});
   const t0=performance.now();let caps=0;const len0=cs.map((c,k)=>span(sim,k));while(!sim.done&&sim.t<T){if(sim.advance()){caps++;log?.(sim,cs);}}
   return{sim,cs,ms:performance.now()-t0,len0,len1:cs.map((c,k)=>span(sim,k)),caps};}
